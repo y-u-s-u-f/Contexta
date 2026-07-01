@@ -21,14 +21,6 @@ from .translation import MODES
 
 # Container formats OpenRouter accepts; used to derive `format` from filename.
 _AUDIO_FORMATS = {"wav", "mp3", "mp4", "m4a", "webm", "flac", "ogg"}
-_CONTENT_TYPES = {
-    "mp3": "audio/mpeg",
-    "wav": "audio/wav",
-    "opus": "audio/opus",
-    "aac": "audio/aac",
-    "flac": "audio/flac",
-    "pcm": "audio/pcm",
-}
 
 router = APIRouter()
 
@@ -135,8 +127,12 @@ class SpeakRequest(BaseModel):
 
 @router.post("/tts")
 async def synthesize(body: SpeakRequest) -> Response:
-    """Synthesize speech and stream the raw audio bytes back (not JSON), so the
-    frontend can point an <audio> element straight at the response.
+    """Synthesize speech and return the audio bytes (not JSON), so the frontend
+    can point an <audio> element straight at the response.
+
+    OpenRouter streams raw pcm16; ``openrouter.synthesize`` wraps it in a WAV
+    container, so the response is always audio/wav regardless of the streamed
+    codec configured for the upstream call.
     """
     settings = get_settings()
     voice = body.voice or settings.tts_voice
@@ -147,4 +143,4 @@ async def synthesize(body: SpeakRequest) -> Response:
         )
     except OpenRouterError as exc:
         raise HTTPException(status_code=502, detail=f"tts upstream failed: {exc}")
-    return Response(content=audio, media_type=_CONTENT_TYPES.get(fmt, "application/octet-stream"))
+    return Response(content=audio, media_type="audio/wav")

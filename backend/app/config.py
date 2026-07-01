@@ -24,10 +24,13 @@ class Settings(BaseSettings):
     model_score: str = _DEFAULT_MODEL
 
     # Audio (STT/TTS) — separate services, separate models. IDs from env only.
-    model_stt: str = "openai/whisper-large-v3"
-    model_tts: str = "openai/gpt-4o-mini-tts"
+    # Audio on OpenRouter runs through /chat/completions with the gpt-audio
+    # models; there are no dedicated /audio/* REST endpoints. TTS streams raw
+    # pcm16 which we wrap into a WAV container before serving.
+    model_stt: str = "openai/gpt-audio-mini"
+    model_tts: str = "openai/gpt-audio"
     tts_voice: str = "alloy"
-    tts_format: str = "mp3"
+    tts_format: str = "pcm16"
 
     # Async driver by default; swap to a Postgres URL later with no code change.
     database_url: str = "sqlite+aiosqlite:///./contexta.db"
