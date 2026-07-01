@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Design tokens — the single source of truth for the palette.
+ * Components consume these via Tailwind classes (bg-english-panel, text-pass,
+ * the .glass / .panel utilities below), never raw hex, so the whole system
+ * stays consistent and dark mode is one class flip on <html>.
+ */
+:root {
+  /* Neutral base — white (light). */
+  --surface: #ffffff;
+  --surface-muted: #f4f5f7;
+  --ink: #14181f;
+  --ink-muted: #5b6472;
+
+  /* Language = color. Solid pastel tints for READ panels. */
+  --english-panel: #e8f1fd; /* light blue — doctor / English */
+  --english-text: #10365f;
+  --english-border: #bcd8f7;
+
+  --french-panel: #fdeaf1; /* light pink — patient / French */
+  --french-text: #6d1035;
+  --french-border: #f6c3d6;
+
+  /* The single accent — deeper blue, PRIMARY ACTIONS ONLY. */
+  --accent: #1f6feb;
+  --accent-hover: #1a5fd0;
+  --accent-text: #ffffff;
+
+  /* Semantic status — real status only. */
+  --pass: #1f9d55; /* green: score >= 90 */
+  --confirm: #d98a00; /* amber: score < 90 */
+
+  /* Glass tint (control bar only). */
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.7);
+}
+
+.dark {
+  /* Neutral base — dark gray. */
+  --surface: #1a1d23;
+  --surface-muted: #22262e;
+  --ink: #eef1f5;
+  --ink-muted: #9aa4b2;
+
+  /* Pastel tints drop to low-opacity overlays in dark mode. */
+  --english-panel: rgba(70, 140, 230, 0.16);
+  --english-text: #bcd8f7;
+  --english-border: rgba(70, 140, 230, 0.35);
+
+  --french-panel: rgba(230, 90, 150, 0.16);
+  --french-text: #f6c3d6;
+  --french-border: rgba(230, 90, 150, 0.35);
+
+  /* Accent stays roughly as-is. */
+  --accent: #2f7dfb;
+  --accent-hover: #276fe6;
+  --accent-text: #ffffff;
+
+  --pass: #35c07a;
+  --confirm: #eaa528;
+
+  --glass-bg: rgba(30, 33, 40, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.12);
+}
+
+body {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@layer components {
+  /*
+   * GLASS — frosted/blurred. RESERVED for the live, in-motion control bar only.
+   * It signals "happening right now". Do not use it on read panels or the
+   * high-stakes card.
+   */
+  .glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--glass-border);
+  }
+
+  /*
+   * SOLID tinted panel — for anything READ (conversation panels). Solid pastel,
+   * NOT glass, for legibility. Pass the language tint via bg-english-panel /
+   * bg-french-panel utilities.
+   */
+  .panel {
+    border-radius: 1rem;
+    border-width: 1px;
+    border-style: solid;
+  }
+
+  /*
+   * HIGH-STAKES card — plain solid surface, NOT glass, NOT tinted. The material
+   * break signals "this one matters more" before any text is read.
+   */
+  .stakes-card {
+    background: var(--surface);
+    border: 1px solid var(--surface-muted);
+    border-radius: 1rem;
+    box-shadow: var(--shadow-stakes, 0 10px 40px -8px rgba(0, 0, 0, 0.35));
+  }
+}
