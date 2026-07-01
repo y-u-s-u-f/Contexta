@@ -3,17 +3,32 @@
     POST /sessions                 -> create a session
     GET  /sessions/{id}            -> session + its translation history
     POST /sessions/{id}/translate  -> run the A->B->C chain, return scored contract
+    POST /stt                      -> transcribe an uploaded audio clip (no translate)
+    POST /tts                      -> synthesize speech, stream raw audio bytes
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel, field_validator
 
-from . import pipeline, sessions
+from . import openrouter, pipeline, sessions
+from .config import get_settings
 from .openrouter import OpenRouterError
 from .repository import Repository
 from .translation import MODES
+
+# Container formats OpenRouter accepts; used to derive `format` from filename.
+_AUDIO_FORMATS = {"wav", "mp3", "mp4", "m4a", "webm", "flac", "ogg"}
+_CONTENT_TYPES = {
+    "mp3": "audio/mpeg",
+    "wav": "audio/wav",
+    "opus": "audio/opus",
+    "aac": "audio/aac",
+    "flac": "audio/flac",
+    "pcm": "audio/pcm",
+}
 
 router = APIRouter()
 
@@ -79,3 +94,57 @@ async def translate(
     except OpenRouterError as exc:
         raise HTTPException(status_code=502, detail=f"translation upstream failed: {exc}")
     return result.to_dict()
+
+
+@router.post("/stt")
+async def transcribe(
+    file: UploadFile = File(...),
+    language: str | None = Form(default=None),
+) -> dict:
+    """Transcribe one push-to-talk clip. STT is separable (RULE 5): this returns
+    the raw transcript and never touches the translation pipeline.
+    """
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower()
+    if ext not in _AUDIO_FORMATS:
+        raise HTTPException(status_code=422, detail=f"unsupported audio format: {ext or 'unknown'}")
+    audio = await file.read()
+    if not audio:
+        raise HTTPException(status_code=422, detail="empty audio file")
+
+    settings = get_settings()
+    try:
+        text = await openrouter.transcribe(
+            audio, ext, settings.model_stt, language=language
+        )
+    except OpenRouterError as exc:
+        raise HTTPException(status_code=502, detail=f"stt upstream failed: {exc}")
+    return {"text": text}
+
+
+class SpeakRequest(BaseModel):
+    text: str
+    voice: str | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _text_not_blank(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("text must not be empty")
+        return v
+
+
+@router.post("/tts")
+async def synthesize(body: SpeakRequest) -> Response:
+    """Synthesize speech and stream the raw audio bytes back (not JSON), so the
+    frontend can point an <audio> element straight at the response.
+    """
+    settings = get_settings()
+    voice = body.voice or settings.tts_voice
+    fmt = settings.tts_format
+    try:
+        audio = await openrouter.synthesize(
+            body.text, settings.model_tts, voice, fmt
+        )
+    except OpenRouterError as exc:
+        raise HTTPException(status_code=502, detail=f"tts upstream failed: {exc}")
+    return Response(content=audio, media_type=_CONTENT_TYPES.get(fmt, "application/octet-stream"))

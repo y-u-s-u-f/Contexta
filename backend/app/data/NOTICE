@@ -1,0 +1,19 @@
+Le MeSH bilingue — terminology seed attribution
+================================================
+
+The English<->French clinical term pairs in mesh_seed.json are curated from
+"Le MeSH bilingue" (Medical Subject Headings, bilingual English/French edition).
+
+Source vocabularies:
+  - Medical Subject Headings (MeSH), U.S. National Library of Medicine (NLM).
+  - French translation and adaptation by the Institut national de la sante et
+    de la recherche medicale (Inserm).
+
+License / usage:
+  Le MeSH bilingue is free for non-commercial use with attribution to NLM and
+  Inserm. Confirm that these terms are compatible with how the data is stored
+  and displayed before any commercial launch.
+
+Attribution required:
+  "Contains terminology from Le MeSH bilingue, U.S. National Library of
+   Medicine (NLM) and Inserm."

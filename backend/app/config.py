@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     model_backtranslate: str = _DEFAULT_MODEL
     model_score: str = _DEFAULT_MODEL
 
+    # Audio (STT/TTS) — separate services, separate models. IDs from env only.
+    model_stt: str = "openai/whisper-large-v3"
+    model_tts: str = "openai/gpt-4o-mini-tts"
+    tts_voice: str = "alloy"
+    tts_format: str = "mp3"
+
     # Async driver by default; swap to a Postgres URL later with no code change.
     database_url: str = "sqlite+aiosqlite:///./contexta.db"
 

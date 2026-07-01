@@ -12,6 +12,7 @@ visits are short, so all prior turns are included — no windowing yet.
 from __future__ import annotations
 
 from .openrouter import chat
+from .terminology import preferred_terms
 
 MODES = ("direct", "refined")
 
@@ -35,12 +36,29 @@ _REFINED = (
 )
 
 
-def _system_prompt(mode: str) -> str:
-    return _BASE + (_REFINED if mode == "refined" else _DIRECT)
+def _terminology_section(text: str) -> str:
+    """Preferred-terms block for the system prompt (empty if no MeSH matches).
+
+    MeSH-verified terms win over the model's own guess (CLAUDE.md rule 4), so
+    matched pairs are stated as an instruction to use these exact French terms.
+    """
+    terms = preferred_terms(text)
+    if not terms:
+        return ""
+    lines = "\n".join(f'- "{t["en"]}" -> "{t["fr"]}"' for t in terms)
+    return (
+        " Preferred terminology — use these exact French terms for the matching "
+        "English expressions (they are verified clinical terms; prefer them over "
+        "your own wording):\n" + lines
+    )
+
+
+def _system_prompt(mode: str, text: str) -> str:
+    return _BASE + (_REFINED if mode == "refined" else _DIRECT) + _terminology_section(text)
 
 
 def _build_messages(text: str, mode: str, history: list[dict]) -> list[dict]:
-    messages: list[dict] = [{"role": "system", "content": _system_prompt(mode)}]
+    messages: list[dict] = [{"role": "system", "content": _system_prompt(mode, text)}]
     for turn in history:
         # Replay prior turns as a genuine EN->FR exchange for context.
         messages.append({"role": "user", "content": turn["original"]})

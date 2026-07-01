@@ -10,16 +10,21 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from . import cache
 from .api import router
+from .logging_config import configure_logging
 from .repository import SqlAlchemyRepository, create_engine, create_session_factory, init_db
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
     engine = create_engine()
     await init_db(engine)
     app.state.engine = engine
-    app.state.repository = SqlAlchemyRepository(create_session_factory(engine))
+    repository = SqlAlchemyRepository(create_session_factory(engine))
+    await cache.seed(repository)
+    app.state.repository = repository
     yield
     await engine.dispose()
 
