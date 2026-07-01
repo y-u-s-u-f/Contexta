@@ -13,9 +13,9 @@ from app import terminology, translation
 
 def test_finds_seeded_terms():
     terms = terminology.preferred_terms("The patient has chest pain and a fever.")
-    pairs = {(t["en"], t["fr"]) for t in terms}
+    pairs = {(t["en"], t["fr"].lower()) for t in terms}
     assert ("chest pain", "douleur thoracique") in pairs
-    assert ("fever", "fievre") in pairs
+    assert ("fever", "fièvre") in pairs
 
 
 def test_case_insensitive():
@@ -23,7 +23,7 @@ def test_case_insensitive():
     upper = terminology.preferred_terms("HEADACHE")
     mixed = terminology.preferred_terms("HeAdAcHe")
     assert lower == upper == mixed
-    assert lower and lower[0]["fr"] == "cephalee"
+    assert lower and lower[0]["fr"].lower() == "céphalée"
 
 
 def test_longest_match_wins():
@@ -32,7 +32,7 @@ def test_longest_match_wins():
     ens = [t["en"] for t in terms]
     assert "low back pain" in ens
     assert "back pain" not in ens
-    assert terms[0]["fr"] == "lombalgie"
+    assert terms[0]["fr"].lower() == "lombalgie"
 
 
 def test_word_boundary_no_substring_false_positive():
@@ -70,7 +70,7 @@ async def test_translate_injects_matched_terms_into_messages():
     # Preferred-terms section is present, with the exact French term.
     assert "Preferred terminology" in system
     assert "chest pain" in system
-    assert "douleur thoracique" in system
+    assert "douleur thoracique" in system.lower()
 
 
 @pytest.mark.asyncio

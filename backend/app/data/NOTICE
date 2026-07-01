@@ -1,19 +1,39 @@
-Le MeSH bilingue — terminology seed attribution
-================================================
+Le MeSH bilingue — terminology attribution
+==========================================
 
-The English<->French clinical term pairs in mesh_seed.json are curated from
-"Le MeSH bilingue" (Medical Subject Headings, bilingual English/French edition).
+This backend ships two terminology assets, both derived from Medical Subject
+Headings (MeSH) and its French bilingual edition:
 
-Source vocabularies:
+  - mesh_bilingue.json.gz — the full lookup (~30K descriptors, ~260K English
+    keys incl. entry-term synonyms -> French preferred term). Built by
+    backend/scripts/build_mesh.py.
+  - mesh_seed.json — a small curated offline fallback / cache seed.
+
+Source vocabularies
+-------------------
   - Medical Subject Headings (MeSH), U.S. National Library of Medicine (NLM).
-  - French translation and adaptation by the Institut national de la sante et
-    de la recherche medicale (Inserm).
+    English descriptors, preferred terms, and entry terms.
+    Retrieved from:
+      https://nlmpubs.nlm.nih.gov/projects/mesh/MESH_FILES/xmlmesh/desc2026.gz
+    (MeSH 2026 release). MeSH is produced by the NLM.
 
-License / usage:
-  Le MeSH bilingue is free for non-commercial use with attribution to NLM and
-  Inserm. Confirm that these terms are compatible with how the data is stored
-  and displayed before any commercial launch.
+  - Le MeSH bilingue — French translation and adaptation by the Institut
+    national de la sante et de la recherche medicale (Inserm), with Inist-CNRS.
+    French preferred labels retrieved from the Loterre "JVR" SKOS thesaurus:
+      https://loterre.istex.fr/rest/v1/JVR/index/{letter}?lang={en|fr}
+    Landing page:   https://loterre.istex.fr/JVR/en
+    Project site:   https://mesh.inserm.fr/
 
-Attribution required:
-  "Contains terminology from Le MeSH bilingue, U.S. National Library of
-   Medicine (NLM) and Inserm."
+License / usage
+---------------
+  Le MeSH bilingue is distributed under a Creative Commons Attribution-
+  NonCommercial 4.0 International licence (CC-BY-NC 4.0), with attribution to
+  NLM and Inserm. It is free for non-commercial use. Confirm that these terms
+  are compatible with how the data is stored and displayed before any
+  commercial launch.
+
+Attribution required
+--------------------
+  "Contains terminology from Le MeSH bilingue — Medical Subject Headings (MeSH),
+   U.S. National Library of Medicine (NLM), with French translation by Inserm.
+   Distributed under CC-BY-NC 4.0."
