@@ -87,13 +87,13 @@ def test_stt_upstream_failure_is_502():
 
 def test_tts_returns_audio_bytes():
     with patch.object(
-        openrouter, "synthesize", new=AsyncMock(return_value=b"RIFFfakewav")
+        openrouter, "synthesize", new=AsyncMock(return_value=b"ID3fakemp3")
     ) as mock_tts:
         resp = _client().post("/tts", json={"text": "Bonjour"})
     assert resp.status_code == 200
-    assert resp.content == b"RIFFfakewav"
-    # synthesize wraps pcm16 into WAV, so the endpoint always serves audio/wav.
-    assert resp.headers["content-type"] == "audio/wav"
+    assert resp.content == b"ID3fakemp3"
+    # /audio/speech returns raw mp3 bytes; the endpoint serves audio/mpeg.
+    assert resp.headers["content-type"] == "audio/mpeg"
     # Default voice/format come from config, text passed through.
     assert mock_tts.call_args.args[0] == "Bonjour"
 
@@ -113,9 +113,9 @@ def test_tts_upstream_failure_is_502():
 
 # --- provider helpers (httpx mocked) ---------------------------------------
 
-async def test_transcribe_helper_sends_input_audio_part_and_reads_message_content():
-    """STT rides /chat/completions: the clip is an input_audio content part and
-    the transcript comes from choices[0].message.content."""
+async def test_transcribe_helper_calls_audio_transcriptions_and_reads_text():
+    """STT uses the dedicated /audio/transcriptions endpoint: base64 input_audio
+    in, clean JSON {"text": ...} out."""
     captured = {}
 
     class _Resp:
@@ -123,7 +123,7 @@ async def test_transcribe_helper_sends_input_audio_part_and_reads_message_conten
             pass
 
         def json(self):
-            return {"choices": [{"message": {"content": "transcribed"}}]}
+            return {"text": "transcribed", "usage": {"seconds": 1.2}}
 
     class _AC:
         def __init__(self, *a, **k):
@@ -144,62 +144,28 @@ async def test_transcribe_helper_sends_input_audio_part_and_reads_message_conten
         out = await openrouter.transcribe(b"\x00\x01", "wav", "some/stt", language="fr")
 
     assert out == "transcribed"
-    # Audio goes through /chat/completions, not a dedicated /audio/* endpoint.
-    assert captured["url"].endswith("/chat/completions")
-    content = captured["json"]["messages"][0]["content"]
-    # A text instruction part plus the base64 audio part.
-    text_parts = [p for p in content if p["type"] == "text"]
-    audio_parts = [p for p in content if p["type"] == "input_audio"]
-    assert text_parts and "transcript" in text_parts[0]["text"].lower()
-    assert len(audio_parts) == 1
-    audio = audio_parts[0]["input_audio"]
+    # Dedicated transcription endpoint, not /chat/completions.
+    assert captured["url"].endswith("/audio/transcriptions")
+    body = captured["json"]
+    assert body["model"] == "some/stt"
+    assert body["language"] == "fr"
+    audio = body["input_audio"]
     assert audio["format"] == "wav"
     import base64
 
     assert base64.b64decode(audio["data"]) == b"\x00\x01"
 
 
-def _sse(events: list[dict]) -> list[str]:
-    """Render chat-completion chunk dicts as SSE 'data:' lines."""
-    import json
-
-    lines = [f"data: {json.dumps(e)}" for e in events]
-    lines.append("data: [DONE]")
-    return lines
-
-
-async def test_synthesize_helper_concatenates_stream_into_wav():
-    """TTS rides /chat/completions with streaming pcm16: base64 delta.audio.data
-    chunks are concatenated and wrapped into a WAV container."""
-    import base64
-    import struct
-
+async def test_transcribe_helper_omits_language_when_none():
+    """No language hint means auto-detection: the field is left out entirely."""
     captured = {}
-    pcm_a = b"\x01\x02\x03\x04"
-    pcm_b = b"\x05\x06\x07\x08"
-    events = [
-        {"choices": [{"delta": {"audio": {"transcript": "Bonjour"}}}]},
-        {"choices": [{"delta": {"audio": {"data": base64.b64encode(pcm_a).decode()}}}]},
-        {"choices": [{"delta": {"audio": {"data": base64.b64encode(pcm_b).decode()}}}]},
-    ]
 
-    class _Stream:
-        def __init__(self):
-            self._lines = _sse(events)
-
+    class _Resp:
         def raise_for_status(self):
             pass
 
-        async def aiter_lines(self):
-            for line in self._lines:
-                yield line
-
-    class _StreamCtx:
-        async def __aenter__(self):
-            return _Stream()
-
-        async def __aexit__(self, *a):
-            return False
+        def json(self):
+            return {"text": "ok"}
 
     class _AC:
         def __init__(self, *a, **k):
@@ -211,49 +177,27 @@ async def test_synthesize_helper_concatenates_stream_into_wav():
         async def __aexit__(self, *a):
             return False
 
-        def stream(self, method, url, json, headers):
-            captured["method"] = method
-            captured["url"] = url
+        async def post(self, url, json, headers):
             captured["json"] = json
-            return _StreamCtx()
+            return _Resp()
 
     with patch("app.openrouter.httpx.AsyncClient", _AC):
-        out = await openrouter.synthesize("Bonjour", "some/tts", "alloy", "pcm16")
+        await openrouter.transcribe(b"\x00", "mp3", "some/stt")
 
-    # Streaming chat-completions call with the audio modality body.
-    assert captured["method"] == "POST"
-    assert captured["url"].endswith("/chat/completions")
-    body = captured["json"]
-    assert body["stream"] is True
-    assert body["modalities"] == ["text", "audio"]
-    assert body["audio"] == {"voice": "alloy", "format": "pcm16"}
-
-    # Output is a 44-byte WAV header (24 kHz mono 16-bit) + concatenated pcm.
-    assert out[:4] == b"RIFF"
-    assert out[8:12] == b"WAVE"
-    header, pcm = out[:44], out[44:]
-    channels, sample_rate, _byte_rate, _align, bits = struct.unpack("<HHIIH", header[22:36])
-    assert (channels, sample_rate, bits) == (1, 24000, 16)
-    assert pcm == pcm_a + pcm_b
+    assert "language" not in captured["json"]
 
 
-async def test_synthesize_helper_raises_on_empty_stream():
-    """No audio chunks in the stream is a real upstream failure, not silence."""
+async def test_synthesize_helper_calls_audio_speech_and_returns_raw_bytes():
+    """TTS uses the dedicated /audio/speech endpoint: input/voice/response_format
+    in, a raw playable audio byte stream out (no JSON, no SSE, no WAV wrapping)."""
+    captured = {}
+    raw = b"ID3\x03\x00\x00\x00fake-mp3-bytes"
 
-    class _Stream:
+    class _Resp:
+        content = raw
+
         def raise_for_status(self):
             pass
-
-        async def aiter_lines(self):
-            for line in _sse([]):
-                yield line
-
-    class _StreamCtx:
-        async def __aenter__(self):
-            return _Stream()
-
-        async def __aexit__(self, *a):
-            return False
 
     class _AC:
         def __init__(self, *a, **k):
@@ -265,13 +209,53 @@ async def test_synthesize_helper_raises_on_empty_stream():
         async def __aexit__(self, *a):
             return False
 
-        def stream(self, method, url, json, headers):
-            return _StreamCtx()
+        async def post(self, url, json, headers):
+            captured["url"] = url
+            captured["json"] = json
+            return _Resp()
+
+    with patch("app.openrouter.httpx.AsyncClient", _AC):
+        out = await openrouter.synthesize("Bonjour", "some/tts", "alloy", "mp3")
+
+    # Dedicated speech endpoint, OpenAI-Audio-Speech-shaped body.
+    assert captured["url"].endswith("/audio/speech")
+    body = captured["json"]
+    assert body["model"] == "some/tts"
+    assert body["input"] == "Bonjour"
+    assert body["voice"] == "alloy"
+    assert body["response_format"] == "mp3"
+    # speed is only sent when provided.
+    assert "speed" not in body
+    # The endpoint's raw bytes are returned unchanged — directly playable.
+    assert out == raw
+
+
+async def test_synthesize_helper_raises_on_empty_body():
+    """No audio bytes back is a real upstream failure, not silence."""
+
+    class _Resp:
+        content = b""
+
+        def raise_for_status(self):
+            pass
+
+    class _AC:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json, headers):
+            return _Resp()
 
     raised = False
     with patch("app.openrouter.httpx.AsyncClient", _AC):
         try:
-            await openrouter.synthesize("hi", "some/tts", "alloy", "pcm16")
+            await openrouter.synthesize("hi", "some/tts", "alloy", "mp3")
         except openrouter.OpenRouterError:
             raised = True
     assert raised
@@ -328,30 +312,41 @@ def _normalize(text: str) -> str:
 async def test_live_tts_stt_round_trip():
     """Real TTS -> real STT: synthesize a French phrase and transcribe it back.
 
-    The WAV produced by ``synthesize`` must be transcribable by the STT model to
-    (roughly) the same words. If OpenRouter is unreachable, skip rather than
-    fail — the round-trip needs a live model to mean anything.
+    The audio produced by ``synthesize`` (/audio/speech) must be transcribable by
+    the STT model (/audio/transcriptions) to essentially the *same words*. Because
+    STT now uses a dedicated transcription endpoint (not conversational chat),
+    the transcript is verbatim, so we assert a close normalized match — not just a
+    substring. If OpenRouter is unreachable, skip rather than fail.
     """
     settings = get_settings()
     phrase = "Bonjour, comment allez-vous aujourd'hui"
 
     try:
-        wav = await openrouter.synthesize(
+        audio = await openrouter.synthesize(
             phrase, settings.model_tts, settings.tts_voice, settings.tts_format
         )
-        transcript = await openrouter.transcribe(wav, "wav", settings.model_stt)
+        transcript = await openrouter.transcribe(
+            audio, settings.tts_format, settings.model_stt, language="fr"
+        )
     except openrouter.OpenRouterError as exc:
         pytest.skip(f"OpenRouter unreachable — live audio round-trip needs egress: {exc}")
 
-    # Real WAV bytes came back...
-    assert wav[:4] == b"RIFF" and wav[8:12] == b"WAVE"
-    assert len(wav) > 44  # header + actual audio
+    # Real audio bytes came back from /audio/speech.
+    assert len(audio) > 100, "TTS returned implausibly little audio"
 
-    # ...and the audio round-tripped into recognizable French text. gpt-audio-mini
-    # engages with the audio rather than echoing it byte-for-byte, so we assert on
-    # the greeting's stable content words (robust to casing, accents, punctuation,
-    # and the model's rephrasing) rather than an exact-string match.
-    norm = _normalize(transcript)
-    assert norm.strip(), f"empty transcript: {transcript!r}"
-    assert "bonjour" in norm, f"transcript missing greeting: {transcript!r}"
-    assert "comment" in norm, f"transcript missing question: {transcript!r}"
+    # The dedicated transcription endpoint returns the words actually spoken, not
+    # a conversational reply. Assert the transcript matches the spoken phrase once
+    # normalized for casing/accents/punctuation — every content word must survive.
+    spoken = _normalize(phrase).split()
+    heard = _normalize(transcript).split()
+    assert heard, f"empty transcript: {transcript!r}"
+    missing = [w for w in spoken if w not in heard]
+    assert not missing, (
+        f"STT was not verbatim — spoken={phrase!r} transcript={transcript!r} "
+        f"missing words={missing}"
+    )
+    # And no conversational padding: the transcript is about the same length as
+    # what was spoken (a reply like "I'm fine, thank you!" would blow this up).
+    assert len(heard) <= len(spoken) + 2, (
+        f"transcript too long — looks conversational, not verbatim: {transcript!r}"
+    )
