@@ -1,133 +1,249 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Lang } from './types'
 
-const SPEECH_LANG: Record<Lang, string> = { en: 'en-US', fr: 'fr-FR' }
+// Recorded audio goes to our own server, which transcribes it with Whisper via
+// OpenRouter — the browser's Web Speech API only works in genuine Chrome and ships
+// audio to Google, neither of which suits a Chromium-based clinical device.
+export const speechInputSupported =
+  typeof window !== 'undefined' &&
+  typeof MediaRecorder !== 'undefined' &&
+  !!navigator.mediaDevices?.getUserMedia
 
-type SpeechRecognitionLike = {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  start: () => void
-  stop: () => void
-  abort: () => void
-  onresult: ((event: any) => void) | null
-  onend: (() => void) | null
-  onerror: ((event: any) => void) | null
+// Pick a container the browser can record AND OpenRouter accepts.
+function pickMime(): { mimeType: string; format: string } {
+  const options: Array<{ mimeType: string; format: string }> = [
+    { mimeType: 'audio/webm;codecs=opus', format: 'webm' },
+    { mimeType: 'audio/webm', format: 'webm' },
+    { mimeType: 'audio/ogg;codecs=opus', format: 'ogg' },
+    { mimeType: 'audio/mp4', format: 'm4a' },
+  ]
+  for (const o of options) {
+    if (typeof MediaRecorder.isTypeSupported !== 'function' || MediaRecorder.isTypeSupported(o.mimeType)) return o
+  }
+  return { mimeType: '', format: 'webm' }
 }
 
-function getRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
-  const w = window as any
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  const chunk = 0x8000 // avoid arg-count limits on String.fromCharCode
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
 }
 
-export const speechInputSupported = typeof window !== 'undefined' && getRecognitionCtor() !== null
+// Encode a decoded AudioBuffer as 16-bit PCM mono WAV. We re-encode rather than send the
+// raw MediaRecorder WebM because that container (single cluster, no duration, Opus
+// codec-delay) makes Whisper's decoder skip the first few seconds. WAV starts cleanly at t=0.
+function encodeWav(buffer: AudioBuffer): Blob {
+  const len = buffer.length
+  const rate = buffer.sampleRate
+  const mono = new Float32Array(len)
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c)
+    for (let i = 0; i < len; i++) mono[i] += data[i] / buffer.numberOfChannels
+  }
+  const dataSize = len * 2
+  const view = new DataView(new ArrayBuffer(44 + dataSize))
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i))
+  }
+  writeStr(0, 'RIFF')
+  view.setUint32(4, 36 + dataSize, true)
+  writeStr(8, 'WAVE')
+  writeStr(12, 'fmt ')
+  view.setUint32(16, 16, true) // fmt chunk size
+  view.setUint16(20, 1, true) // PCM
+  view.setUint16(22, 1, true) // mono
+  view.setUint32(24, rate, true)
+  view.setUint32(28, rate * 2, true) // byte rate
+  view.setUint16(32, 2, true) // block align
+  view.setUint16(34, 16, true) // bits per sample
+  writeStr(36, 'data')
+  view.setUint32(40, dataSize, true)
+  let off = 44
+  for (let i = 0; i < len; i++) {
+    const s = Math.max(-1, Math.min(1, mono[i]))
+    view.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7fff, true)
+    off += 2
+  }
+  return new Blob([view], { type: 'audio/wav' })
+}
 
 /**
- * Push-to-talk speech input. `start(lang)` begins listening; `stop()` ends it.
- * Interim transcripts stream through `onTranscript(text, isFinal)`.
+ * Toggle dictation. `toggle(lang)` starts recording on the first call and stops on the
+ * next; on stop the clip is sent to the server, transcribed, and delivered through
+ * `onTranscript(text)`. `listening` is true while recording, `transcribing` while the
+ * server is working, and `error` holds a user-facing message when something fails.
  */
-export function useSpeechInput(onTranscript: (text: string, isFinal: boolean) => void) {
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null)
+export function useSpeechInput(onTranscript: (text: string) => void) {
   const [listening, setListening] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const chunksRef = useRef<Blob[]>([])
+  const langRef = useRef<Lang>('en')
+  const discardRef = useRef(false) // set when we stop without wanting a transcript
   const callbackRef = useRef(onTranscript)
   callbackRef.current = onTranscript
 
-  const stop = useCallback(() => {
-    recognitionRef.current?.stop()
+  const releaseStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
   }, [])
 
-  // Immediate teardown that also discards any late final result — used on submit so a
-  // trailing onresult can't repopulate the composer with already-sent text.
-  const cancel = useCallback(() => {
-    const rec = recognitionRef.current
-    if (!rec) return
-    rec.onresult = null
-    rec.abort()
-  }, [])
-
-  const start = useCallback((lang: Lang) => {
-    const Ctor = getRecognitionCtor()
-    if (!Ctor) return
-    // A previous instance may still be winding down (stop() -> onend is async);
-    // tear it down so a rapid re-press starts a fresh session instead of being lost.
-    const old = recognitionRef.current
-    if (old) {
-      old.onresult = null
-      old.onend = null
-      old.onerror = null
-      old.abort()
-      recognitionRef.current = null
-    }
-    const rec = new Ctor()
-    rec.lang = SPEECH_LANG[lang]
-    rec.continuous = true
-    rec.interimResults = true
-    rec.onresult = (event: any) => {
-      let interim = ''
-      let final = ''
-      for (let i = 0; i < event.results.length; i++) {
-        const result = event.results[i]
-        if (result.isFinal) final += result[0].transcript
-        else interim += result[0].transcript
+  const start = useCallback(
+    async (lang: Lang) => {
+      setError(null)
+      langRef.current = lang
+      discardRef.current = false
+      chunksRef.current = []
+      let stream: MediaStream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      } catch {
+        setError('Microphone blocked — allow mic access in your browser to dictate.')
+        return
       }
-      const text = (final + interim).trim()
-      if (text) callbackRef.current(text, false)
-      if (final && !interim) callbackRef.current(final.trim(), true)
-    }
-    rec.onerror = () => {
-      setListening(false)
-      recognitionRef.current = null
-    }
-    rec.onend = () => {
-      setListening(false)
-      recognitionRef.current = null
-    }
-    recognitionRef.current = rec
-    setListening(true)
-    rec.start()
+      streamRef.current = stream
+      const { mimeType } = pickMime()
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+      recorderRef.current = recorder
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data)
+      }
+      // Red only means "capturing now" once the recorder truly starts.
+      recorder.onstart = () => setListening(true)
+      recorder.onstop = async () => {
+        releaseStream()
+        recorderRef.current = null
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' })
+        chunksRef.current = []
+        if (discardRef.current || blob.size === 0) return
+        setTranscribing(true)
+        try {
+          // Decode locally and re-encode to WAV so Whisper gets a clean stream from t=0
+          // instead of the MediaRecorder WebM whose start its decoder drops.
+          let audio: string
+          let format: string
+          try {
+            const AC = window.AudioContext || (window as any).webkitAudioContext
+            const ac = new AC()
+            const decoded = await ac.decodeAudioData(await blob.arrayBuffer())
+            ac.close()
+            audio = await blobToBase64(encodeWav(decoded))
+            format = 'wav'
+          } catch {
+            // Fall back to the raw recording if local decoding isn't available.
+            audio = await blobToBase64(blob)
+            format = pickMime().format
+          }
+          const res = await fetch('/api/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ audio, format, lang: langRef.current }),
+          })
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}))
+            throw new Error(body?.error || `Transcription failed (${res.status}).`)
+          }
+          const { text } = await res.json()
+          if (typeof text === 'string' && text.trim()) callbackRef.current(text.trim())
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Transcription failed.')
+        } finally {
+          setTranscribing(false)
+        }
+      }
+      recorder.start()
+    },
+    [releaseStream],
+  )
+
+  const stop = useCallback(() => {
+    setListening(false)
+    recorderRef.current?.state !== 'inactive' && recorderRef.current?.stop()
   }, [])
 
-  useEffect(() => () => recognitionRef.current?.abort(), [])
-
-  return { start, stop, cancel, listening, supported: speechInputSupported }
-}
-
-let voicesCache: SpeechSynthesisVoice[] = []
-if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-  const load = () => {
-    voicesCache = window.speechSynthesis.getVoices()
-  }
-  load()
-  window.speechSynthesis.onvoiceschanged = load
-}
-
-function pickVoice(lang: Lang): SpeechSynthesisVoice | null {
-  const exact = SPEECH_LANG[lang]
-  const candidates = voicesCache.filter((v) => v.lang.replace('_', '-').startsWith(lang))
-  if (!candidates.length) return null
-  return (
-    candidates.find((v) => v.lang.replace('_', '-') === exact && v.localService) ??
-    candidates.find((v) => v.lang.replace('_', '-') === exact) ??
-    candidates[0]
+  const toggle = useCallback(
+    (lang: Lang) => {
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') stop()
+      else void start(lang)
+    },
+    [start, stop],
   )
+
+  // Stop recording and throw the clip away (no transcription) — used on submit so a
+  // pending recording can't clobber the message being sent.
+  const cancel = useCallback(() => {
+    discardRef.current = true
+    setListening(false)
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop()
+    else releaseStream()
+  }, [releaseStream])
+
+  useEffect(
+    () => () => {
+      discardRef.current = true
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') recorderRef.current.stop()
+      releaseStream()
+    },
+    [releaseStream],
+  )
+
+  return { toggle, cancel, listening, transcribing, error, supported: speechInputSupported }
 }
 
-export const speechOutputSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
+export const speechOutputSupported = typeof window !== 'undefined' && typeof Audio !== 'undefined'
 
-/** Speak `text` aloud in `lang`, cancelling any ongoing speech. Returns a stop function. */
-export function speak(text: string, lang: Lang, onEnd?: () => void) {
-  if (!speechOutputSupported) return () => {}
-  window.speechSynthesis.cancel()
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.lang = SPEECH_LANG[lang]
-  const voice = pickVoice(lang)
-  if (voice) utterance.voice = voice
-  utterance.rate = 0.95
-  utterance.onend = () => onEnd?.()
-  utterance.onerror = () => onEnd?.()
-  window.speechSynthesis.speak(utterance)
+/**
+ * Speak `text` aloud via the server's TTS (Gemini voice), replacing the browser's own
+ * speech synthesis whose bundled French voices are poor. Returns a stop function.
+ * `lang` is accepted for call-site compatibility; the TTS model infers language from text.
+ */
+export function speak(text: string, _lang: Lang, onEnd?: () => void) {
+  if (!speechOutputSupported || !text.trim()) {
+    onEnd?.()
+    return () => {}
+  }
+  const audio = new Audio()
+  let cancelled = false
+  let url = ''
+  const cleanup = () => {
+    if (url) URL.revokeObjectURL(url)
+    url = ''
+  }
+  fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+    .then(async (res) => {
+      if (!res.ok) throw new Error('TTS request failed')
+      const blob = await res.blob()
+      if (cancelled) return
+      url = URL.createObjectURL(blob)
+      audio.src = url
+      audio.onended = () => {
+        cleanup()
+        onEnd?.()
+      }
+      audio.onerror = () => {
+        cleanup()
+        onEnd?.()
+      }
+      await audio.play()
+    })
+    .catch(() => {
+      cleanup()
+      onEnd?.()
+    })
   return () => {
-    window.speechSynthesis.cancel()
+    cancelled = true
+    audio.pause()
+    cleanup()
     onEnd?.()
   }
 }

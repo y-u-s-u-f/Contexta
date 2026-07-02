@@ -1,4 +1,6 @@
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
+const OPENROUTER_STT_URL = 'https://openrouter.ai/api/v1/audio/transcriptions'
+const OPENROUTER_TTS_URL = 'https://openrouter.ai/api/v1/audio/speech'
 
 function headers() {
   return {
@@ -36,6 +38,38 @@ export async function chat({ model, messages, temperature = 0.2, maxTokens = 102
   const text = data?.choices?.[0]?.message?.content
   if (typeof text !== 'string') throw new Error(`OpenRouter returned no content for ${model}`)
   return text.trim()
+}
+
+export async function transcribe({ model, audioBase64, format, language, signal }) {
+  const res = await fetch(OPENROUTER_STT_URL, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({
+      model,
+      input_audio: { data: audioBase64, format },
+      language,
+      temperature: 0,
+    }),
+    signal,
+  })
+  await raiseForStatus(res)
+  const data = await res.json()
+  const text = data?.text
+  if (typeof text !== 'string') throw new Error(`OpenRouter returned no transcript for ${model}`)
+  return text.trim()
+}
+
+// Returns raw PCM bytes (16-bit mono @ 24kHz for Gemini TTS). Callers wrap it in a
+// container. We request pcm rather than mp3 because Gemini TTS only emits pcm.
+export async function synthesizeSpeech({ model, input, voice, signal }) {
+  const res = await fetch(OPENROUTER_TTS_URL, {
+    method: 'POST',
+    headers: headers(),
+    body: JSON.stringify({ model, input, voice, response_format: 'pcm' }),
+    signal,
+  })
+  await raiseForStatus(res)
+  return Buffer.from(await res.arrayBuffer())
 }
 
 export async function* chatStream({ model, messages, temperature = 0.2, maxTokens = 1024, signal }) {

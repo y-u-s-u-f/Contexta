@@ -13,15 +13,15 @@ interface Props {
 }
 
 const PLACEHOLDER: Record<Speaker, string> = {
-  clinician: 'Type in English — or hold the mic to speak',
-  patient: 'Écrivez en français — ou maintenez le micro pour parler',
+  clinician: 'Type in English — or tap the mic to speak',
+  patient: 'Écrivez en français — ou appuyez sur le micro pour parler',
 }
 
 export default function Composer({ speaker, onSpeakerChange, draft, onDraftChange, busy, onSend }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeMicRef = useRef('')
 
-  const { start, stop, cancel, listening, supported } = useSpeechInput((text) => {
+  const { toggle, cancel, listening, transcribing, error, supported } = useSpeechInput((text) => {
     const base = draftBeforeMicRef.current
     onDraftChange(base ? `${base} ${text}` : text)
   })
@@ -41,9 +41,11 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
     onSend(draft)
   }
 
-  const micDown = () => {
-    draftBeforeMicRef.current = draft.trim()
-    start(SPEAKER_META[speaker].lang)
+  const micToggle = () => {
+    if (transcribing) return
+    // Capture the existing draft only when starting, so dictation appends to it.
+    if (!listening) draftBeforeMicRef.current = draft.trim()
+    toggle(SPEAKER_META[speaker].lang)
   }
 
   const canSend = Boolean(draft.trim()) && !busy
@@ -114,31 +116,30 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
             {supported && (
               <button
                 type="button"
-                title={listening ? 'Release to stop' : 'Hold to speak'}
-                aria-label="Dictate (hold to speak)"
+                title={transcribing ? 'Transcribing…' : listening ? 'Tap to stop' : 'Tap to dictate'}
+                aria-label={listening ? 'Stop dictation' : 'Dictate (tap to speak)'}
                 aria-pressed={listening}
-                onPointerDown={micDown}
-                onPointerUp={stop}
-                onPointerLeave={() => listening && stop()}
-                onPointerCancel={stop}
-                onKeyDown={(e) => {
-                  if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-                    e.preventDefault()
-                    micDown()
-                  }
-                }}
-                onKeyUp={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') stop()
-                }}
-                onContextMenu={(e) => e.preventDefault()}
-                className={`m-1.5 flex h-9 w-9 shrink-0 touch-none items-center justify-center rounded-full transition select-none ${
-                  listening ? 'mic-live bg-rose-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                aria-busy={transcribing}
+                disabled={transcribing}
+                onClick={micToggle}
+                className={`m-1.5 flex h-9 w-9 shrink-0 touch-none items-center justify-center rounded-full transition select-none disabled:cursor-not-allowed ${
+                  listening
+                    ? 'mic-live bg-rose-600 text-white'
+                    : transcribing
+                      ? 'bg-slate-100 text-slate-400'
+                      : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
                 }`}
               >
-                <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <rect x="9" y="2" width="6" height="12" rx="3" />
-                  <path d="M5 10a7 7 0 0 0 14 0M12 19v3" />
-                </svg>
+                {transcribing ? (
+                  <svg viewBox="0 0 24 24" className="h-4.5 w-4.5 animate-spin" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" aria-hidden>
+                    <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0M12 19v3" />
+                  </svg>
+                )}
               </button>
             )}
           </div>
@@ -166,9 +167,15 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
           </button>
         </form>
 
-        <p className="pb-0.5 text-center text-[10.5px] text-slate-500">
-          Contexta translates — it never diagnoses. Every phrase is verified by an independent back-translation.
-        </p>
+        {error ? (
+          <p role="alert" className="pb-0.5 text-center text-[10.5px] font-medium text-rose-600">
+            {error}
+          </p>
+        ) : (
+          <p className="pb-0.5 text-center text-[10.5px] text-slate-500">
+            Contexta translates — it never diagnoses. Every phrase is verified by an independent back-translation.
+          </p>
+        )}
       </div>
     </footer>
   )

@@ -7,6 +7,9 @@ export const MODELS = {
   translator: process.env.CONTEXTA_TRANSLATOR_MODEL || 'anthropic/claude-sonnet-4.5',
   backTranslator: process.env.CONTEXTA_BACK_MODEL || 'google/gemini-2.5-flash',
   judge: process.env.CONTEXTA_JUDGE_MODEL || 'openai/gpt-5-mini',
+  stt: process.env.CONTEXTA_STT_MODEL || 'openai/whisper-large-v3-turbo',
+  tts: process.env.CONTEXTA_TTS_MODEL || 'google/gemini-3.1-flash-tts-preview',
+  ttsVoice: process.env.CONTEXTA_TTS_VOICE || 'Kore',
 }
 
 function parseVerdict(raw) {

@@ -1,9 +1,32 @@
 import 'dotenv/config'
 import express from 'express'
 import { runExchange, MODELS } from './pipeline.mjs'
+import { transcribe, synthesizeSpeech } from './openrouter.mjs'
+
+const TTS_PCM_RATE = 24000 // Gemini TTS pcm is 16-bit mono @ 24kHz
+
+// Wrap raw 16-bit mono PCM in a minimal WAV header so the browser can play it directly.
+function pcmToWav(pcm, rate) {
+  const header = Buffer.alloc(44)
+  header.write('RIFF', 0)
+  header.writeUInt32LE(36 + pcm.length, 4)
+  header.write('WAVE', 8)
+  header.write('fmt ', 12)
+  header.writeUInt32LE(16, 16)
+  header.writeUInt16LE(1, 20) // PCM
+  header.writeUInt16LE(1, 22) // mono
+  header.writeUInt32LE(rate, 24)
+  header.writeUInt32LE(rate * 2, 28) // byte rate
+  header.writeUInt16LE(2, 32) // block align
+  header.writeUInt16LE(16, 34) // bits per sample
+  header.write('data', 36)
+  header.writeUInt32LE(pcm.length, 40)
+  return Buffer.concat([header, pcm])
+}
 
 const app = express()
-app.use(express.json({ limit: '1mb' }))
+// Audio clips arrive base64-encoded in the JSON body, so the limit is generous.
+app.use(express.json({ limit: '25mb' }))
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: Boolean(process.env.OPENROUTER_API_KEY), models: MODELS })
@@ -74,6 +97,77 @@ app.post('/api/translate', async (req, res) => {
     }
   } finally {
     res.end()
+  }
+})
+
+const STT_FORMATS = ['webm', 'ogg', 'mp3', 'wav', 'm4a', 'flac', 'aac']
+
+app.post('/api/transcribe', async (req, res) => {
+  const { audio, format, lang } = req.body ?? {}
+  if (
+    typeof audio !== 'string' ||
+    !audio ||
+    audio.length > 25_000_000 ||
+    !STT_FORMATS.includes(format) ||
+    !['en', 'fr'].includes(lang)
+  ) {
+    return res.status(400).json({ error: 'Invalid transcription request.' })
+  }
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(500).json({ error: 'OPENROUTER_API_KEY is not configured.' })
+  }
+
+  const controller = new AbortController()
+  res.on('close', () => controller.abort())
+
+  try {
+    const text = await transcribe({
+      model: MODELS.stt,
+      audioBase64: audio,
+      format,
+      language: lang,
+      signal: controller.signal,
+    })
+    res.json({ text })
+  } catch (err) {
+    if (controller.signal.aborted) {
+      console.log('[transcribe] client disconnected — aborted')
+    } else {
+      console.error('[transcribe]', err)
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Transcription failed.' })
+    }
+  }
+})
+
+app.post('/api/tts', async (req, res) => {
+  const { text } = req.body ?? {}
+  if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
+    return res.status(400).json({ error: 'Invalid speech request.' })
+  }
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(500).json({ error: 'OPENROUTER_API_KEY is not configured.' })
+  }
+
+  const controller = new AbortController()
+  res.on('close', () => controller.abort())
+
+  try {
+    const pcm = await synthesizeSpeech({
+      model: MODELS.tts,
+      input: text.trim(),
+      voice: MODELS.ttsVoice,
+      signal: controller.signal,
+    })
+    res.setHeader('Content-Type', 'audio/wav')
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(pcmToWav(pcm, TTS_PCM_RATE))
+  } catch (err) {
+    if (controller.signal.aborted) {
+      console.log('[tts] client disconnected — aborted')
+    } else {
+      console.error('[tts]', err)
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Speech synthesis failed.' })
+    }
   }
 })
 
