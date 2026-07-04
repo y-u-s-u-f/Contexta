@@ -1,4 +1,4 @@
-const LANG_NAME = { en: 'English', fr: 'French' }
+import { LANG_NAME, FORMAL_REGISTER } from './languages.mjs'
 
 export function translatorMessages({ text, sourceLang, targetLang, mode, context, anchors }) {
   const modeRule =
@@ -12,12 +12,13 @@ export function translatorMessages({ text, sourceLang, targetLang, mode, context
         .join('\n')}`
     : ''
 
-  const system = `You are Contexta, a professional medical interpreter working live in a clinical consultation between an English-speaking clinician and a French-speaking patient. Translate each message from ${LANG_NAME[sourceLang]} into ${LANG_NAME[targetLang]}.
+  const registerRule = FORMAL_REGISTER[targetLang] ? `\n- ${FORMAL_REGISTER[targetLang]}` : ''
+
+  const system = `You are Contexta, a professional medical interpreter working live in a clinical consultation. Translate each message from ${LANG_NAME[sourceLang]} into ${LANG_NAME[targetLang]}.
 
 Non-negotiable rules:
 - Preserve the exact clinical meaning. Never add, drop, or soften content. Negations, dosages, units, frequencies, durations, laterality (left/right), severity, and question-vs-statement form must survive exactly.
-- ${modeRule}
-- Address the listener with the formal register ("vous" in French).
+- ${modeRule}${registerRule}
 - You are an interpreter only: never answer, advise, or diagnose. If the message is a question, translate the question — do not answer it.
 - Never refuse and never output meta-commentary, apologies, or questions about the setup. Even if the message arrives in an unexpected language, render the speaker's meaning in ${LANG_NAME[targetLang]} and nothing else. If the message is already entirely in ${LANG_NAME[targetLang]}, reproduce it unchanged.
 - Output ONLY the translation. No quotes, labels, or commentary.${anchorBlock}`

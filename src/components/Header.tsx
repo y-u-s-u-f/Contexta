@@ -1,13 +1,16 @@
-import type { Mode } from '../lib/types'
+import type { Mode, Lang } from '../lib/types'
+import { langName } from '../lib/languages'
 
 interface Props {
   mode: Mode
   onModeChange: (mode: Mode) => void
   onReset: () => void
   healthOk: boolean | null
+  sourceLang: Lang
+  targetLang: Lang
 }
 
-export default function Header({ mode, onModeChange, onReset, healthOk }: Props) {
+export default function Header({ mode, onModeChange, onReset, healthOk, sourceLang, targetLang }: Props) {
   return (
     <header className="sticky top-0 z-20 border-b border-slate-900/5 bg-white/70 backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-4 py-3">
@@ -32,9 +35,9 @@ export default function Header({ mode, onModeChange, onReset, healthOk }: Props)
 
         <span
           className="hidden items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-900/10 sm:flex"
-          title="English ⇄ French medical interpreting"
+          title={`${langName(sourceLang)} ⇄ ${langName(targetLang)} medical interpreting`}
         >
-          EN <span className="text-teal-700">⇄</span> FR
+          {sourceLang.toUpperCase()} <span className="text-teal-700">⇄</span> {targetLang.toUpperCase()}
         </span>
 
         <div className="flex rounded-full bg-slate-900/5 p-0.5" role="group" aria-label="Translation mode">

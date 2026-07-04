@@ -201,9 +201,9 @@ export const speechOutputSupported = typeof window !== 'undefined' && typeof Aud
 /**
  * Speak `text` aloud via the server's TTS (Gemini voice), replacing the browser's own
  * speech synthesis whose bundled French voices are poor. Returns a stop function.
- * `lang` is accepted for call-site compatibility; the TTS model infers language from text.
+ * `lang` is forwarded to the server so it can select a per-language voice.
  */
-export function speak(text: string, _lang: Lang, onEnd?: () => void) {
+export function speak(text: string, lang: Lang, onEnd?: () => void) {
   if (!speechOutputSupported || !text.trim()) {
     onEnd?.()
     return () => {}
@@ -218,7 +218,7 @@ export function speak(text: string, _lang: Lang, onEnd?: () => void) {
   fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, lang }),
   })
     .then(async (res) => {
       if (!res.ok) throw new Error('TTS request failed')

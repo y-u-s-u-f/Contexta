@@ -1,4 +1,5 @@
-export type Lang = 'en' | 'fr'
+import type { Lang } from './languages'
+export type { Lang } from './languages'
 export type Speaker = 'clinician' | 'patient'
 export type Mode = 'refined' | 'direct'
 
@@ -46,11 +47,15 @@ export interface ContextEntry {
   original: string
 }
 
+export interface HistoryEntry {
+  speaker: Speaker
+  lang: Lang
+  text: string
+}
+
 export const CONFIDENCE_THRESHOLD = 90
 
-export const LANG_LABEL: Record<Lang, string> = { en: 'English', fr: 'Français' }
-
-export const SPEAKER_META: Record<Speaker, { label: string; sublabel: string; lang: Lang; target: Lang }> = {
-  clinician: { label: 'Clinician', sublabel: 'English', lang: 'en', target: 'fr' },
-  patient: { label: 'Patient', sublabel: 'Français', lang: 'fr', target: 'en' },
+export const SPEAKER_META: Record<Speaker, { label: string }> = {
+  clinician: { label: 'Clinician' },
+  patient: { label: 'Patient' },
 }

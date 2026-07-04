@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { Exchange } from '../lib/types'
+import { SPEAKER_META } from '../lib/types'
+import { langNative, dirOf } from '../lib/languages'
 import AccuracyBadge from './AccuracyBadge'
 import ConfirmationCard from './ConfirmationCard'
 
@@ -44,13 +46,13 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
         <div className="mb-1.5 flex items-center gap-1.5">
           <span className={`h-2 w-2 rounded-full ${accentBg}`} />
           <span className={`text-[10.5px] font-bold tracking-wider uppercase ${accentText}`}>
-            {isClinician ? 'Clinician · English' : 'Patient · Français'}
+            {`${SPEAKER_META[ex.speaker].label} · ${langNative(ex.sourceLang)}`}
           </span>
           <span className="ml-auto text-[10.5px] text-slate-500">{time}</span>
         </div>
 
         {/* Original (what this person said) */}
-        <p className="text-[13px] leading-relaxed text-slate-500">{ex.original}</p>
+        <p className="text-[13px] leading-relaxed text-slate-500" lang={ex.sourceLang} dir={dirOf(ex.sourceLang)}>{ex.original}</p>
 
         <div className="my-2.5 flex items-center gap-2">
           <span className="h-px flex-1 bg-slate-100" />
@@ -67,6 +69,7 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
               ex.status === 'translating' && ex.translation ? 'streaming-caret' : ''
             } ${hidden ? 'blur-[7px] select-none' : ''} ${rejected ? 'line-through decoration-rose-300' : ''}`}
             lang={ex.targetLang}
+            dir={dirOf(ex.targetLang)}
             aria-hidden={hidden}
           >
             {ex.translation || (ex.status === 'translating' ? ' ' : '')}
@@ -78,7 +81,7 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
                   <rect x="5" y="11" width="14" height="10" rx="2" />
                   <path d="M8 11V7a4 4 0 0 1 8 0v4" />
                 </svg>
-                {ex.targetLang === 'fr' ? 'En attente de validation par le médecin' : 'Awaiting clinician review'}
+                Awaiting clinician review
               </span>
             </div>
           )}
@@ -135,7 +138,7 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
               <button
                 type="button"
                 onClick={onPlayToggle}
-                title={playing ? 'Stop playback' : `Play aloud (${ex.targetLang === 'fr' ? 'français' : 'English'})`}
+                title={playing ? 'Stop playback' : `Play aloud (${langNative(ex.targetLang)})`}
                 aria-label={playing ? 'Stop playback' : 'Play translation aloud'}
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition ${
                   playing ? `${isClinician ? 'bg-teal-700' : 'bg-indigo-600'} text-white` : 'text-slate-400 hover:bg-slate-900/5 hover:text-slate-600'
@@ -183,7 +186,7 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
               <p className="text-[9.5px] font-bold tracking-widest text-slate-500 uppercase">
                 Heard back as ({ex.sourceLang.toUpperCase()}, blind back-translation)
               </p>
-              <p className="text-slate-600">{ex.backTranslation || '—'}</p>
+              <p className="text-slate-600" lang={ex.sourceLang} dir={dirOf(ex.sourceLang)}>{ex.backTranslation || '—'}</p>
             </div>
             {ex.summary && (
               <div>
@@ -196,9 +199,7 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
 
         {rejected && (
           <p className="mt-2 text-[11.5px] font-semibold text-rose-500">
-            {ex.targetLang === 'fr'
-              ? 'Discarded — the clinician is rephrasing. / Traduction écartée — le médecin reformule.'
-              : 'Discarded — the message is being rephrased. / Message écarté — reformulation en cours.'}
+            Discarded — the message is being rephrased.
           </p>
         )}
 

@@ -1,25 +1,38 @@
 import { useEffect, useRef } from 'react'
-import type { Speaker } from '../lib/types'
-import { SPEAKER_META } from '../lib/types'
+import type { Lang, Speaker } from '../lib/types'
+import { LANGUAGES, langNative, dirOf } from '../lib/languages'
 import { useSpeechInput } from '../lib/speech'
 
 interface Props {
   speaker: Speaker
   onSpeakerChange: (s: Speaker) => void
+  sourceLang: Lang
+  targetLang: Lang
+  onSourceLangChange: (l: Lang) => void
+  onTargetLangChange: (l: Lang) => void
+  onSwap: () => void
   draft: string
   onDraftChange: (d: string) => void
   busy: boolean
   onSend: (text: string) => void
 }
 
-const PLACEHOLDER: Record<Speaker, string> = {
-  clinician: 'Type in English — or tap the mic to speak',
-  patient: 'Écrivez en français — ou appuyez sur le micro pour parler',
-}
-
-export default function Composer({ speaker, onSpeakerChange, draft, onDraftChange, busy, onSend }: Props) {
+export default function Composer({
+  speaker,
+  onSpeakerChange,
+  sourceLang,
+  targetLang,
+  onSourceLangChange,
+  onTargetLangChange,
+  onSwap,
+  draft,
+  onDraftChange,
+  busy,
+  onSend,
+}: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeMicRef = useRef('')
+  const prevSourceLangRef = useRef(sourceLang)
 
   const { toggle, cancel, listening, transcribing, error, supported } = useSpeechInput((text) => {
     const base = draftBeforeMicRef.current
@@ -33,6 +46,20 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`
   }, [draft])
 
+  // Dictation freezes its language at record-start. If the source language flips
+  // mid-recording (speaker toggle or source select), the in-flight clip would be
+  // transcribed under the old language and then sent under the new one — a mislabeled
+  // exchange. On an actual source-language change, cancel the recording so the user
+  // re-dictates under the language they actually selected. Guarded by a prev-value ref
+  // so merely starting to record (which flips `listening`, not `sourceLang`) doesn't
+  // cancel the fresh clip.
+  useEffect(() => {
+    if (prevSourceLangRef.current !== sourceLang) {
+      prevSourceLangRef.current = sourceLang
+      if (listening) cancel()
+    }
+  }, [sourceLang, listening, cancel])
+
   const submit = () => {
     if (!draft.trim() || busy) return
     // cancel, not stop: a late final recognition result must not repopulate the
@@ -45,7 +72,7 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
     if (transcribing) return
     // Capture the existing draft only when starting, so dictation appends to it.
     if (!listening) draftBeforeMicRef.current = draft.trim()
-    toggle(SPEAKER_META[speaker].lang)
+    toggle(sourceLang)
   }
 
   const canSend = Boolean(draft.trim()) && !busy
@@ -53,6 +80,48 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
   return (
     <footer className="sticky bottom-0 z-20 border-t border-slate-900/5 bg-white/75 backdrop-blur-xl">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-4 pt-3 pb-2.5">
+        {/* Language pair */}
+        <div className="flex items-center gap-2" role="group" aria-label="Language pair">
+          <select
+            value={sourceLang}
+            onChange={(e) => onSourceLangChange(e.target.value as Lang)}
+            aria-label="Source language"
+            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-teal-600/40"
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code} disabled={l.code === targetLang}>
+                {l.native}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={onSwap}
+            title="Swap languages"
+            aria-label="Swap languages"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900/5 text-slate-500 transition hover:text-slate-700"
+          >
+            <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M7 4 3 8l4 4" />
+              <path d="M3 8h14" />
+              <path d="m17 20 4-4-4-4" />
+              <path d="M21 16H7" />
+            </svg>
+          </button>
+          <select
+            value={targetLang}
+            onChange={(e) => onTargetLangChange(e.target.value as Lang)}
+            aria-label="Target language"
+            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-indigo-600/40"
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code} disabled={l.code === sourceLang}>
+                {l.native}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {/* Who is speaking */}
         <div className="flex rounded-2xl bg-slate-900/5 p-1" role="group" aria-label="Active speaker">
           {(['clinician', 'patient'] as Speaker[]).map((s) => {
@@ -81,8 +150,10 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
                   </svg>
                 )}
                 <span className="text-left leading-tight">
-                  <span className="block text-[13px] font-bold">{SPEAKER_META[s].label}</span>
-                  <span className="block text-[10px] opacity-75">{SPEAKER_META[s].sublabel}</span>
+                  <span className="block text-[13px] font-bold">{s === 'clinician' ? 'Clinician' : 'Patient'}</span>
+                  <span className="block text-[10px] opacity-75">
+                    {s === speaker ? langNative(sourceLang) : langNative(targetLang)}
+                  </span>
                 </span>
               </button>
             )
@@ -109,8 +180,9 @@ export default function Composer({ speaker, onSpeakerChange, draft, onDraftChang
                 }
               }}
               rows={1}
-              lang={SPEAKER_META[speaker].lang}
-              placeholder={PLACEHOLDER[speaker]}
+              lang={sourceLang}
+              dir={dirOf(sourceLang)}
+              placeholder={`Type in ${langNative(sourceLang)} — or tap the mic to speak`}
               className="max-h-[140px] min-w-0 flex-1 resize-none bg-transparent px-4 py-3 text-[15px] leading-snug outline-none placeholder:text-slate-400"
             />
             {supported && (

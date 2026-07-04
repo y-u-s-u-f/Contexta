@@ -1,7 +1,9 @@
 import 'dotenv/config'
 import express from 'express'
 import { runExchange, MODELS } from './pipeline.mjs'
+import { suggestReplies } from './suggest.mjs'
 import { transcribe, synthesizeSpeech } from './openrouter.mjs'
+import { SUPPORTED, whisperCode, ttsVoiceFor } from './languages.mjs'
 
 const TTS_PCM_RATE = 24000 // Gemini TTS pcm is 16-bit mono @ 24kHz
 
@@ -39,7 +41,7 @@ function sanitizeContext(context) {
       (c) =>
         c &&
         (c.speaker === 'clinician' || c.speaker === 'patient') &&
-        (c.sourceLang === 'en' || c.sourceLang === 'fr') &&
+        SUPPORTED.has(c.sourceLang) &&
         typeof c.original === 'string' &&
         c.original.trim(),
     )
@@ -47,15 +49,29 @@ function sanitizeContext(context) {
     .map((c) => ({ speaker: c.speaker, sourceLang: c.sourceLang, original: c.original.slice(0, 2000) }))
 }
 
+function sanitizeHistory(history) {
+  if (!Array.isArray(history)) return []
+  return history
+    .filter(
+      (h) =>
+        h &&
+        (h.speaker === 'clinician' || h.speaker === 'patient') &&
+        SUPPORTED.has(h.lang) &&
+        typeof h.text === 'string' &&
+        h.text.trim(),
+    )
+    .slice(-8)
+    .map((h) => ({ speaker: h.speaker, lang: h.lang, text: h.text.slice(0, 2000) }))
+}
+
 app.post('/api/translate', async (req, res) => {
   const { text, sourceLang, targetLang, mode, context } = req.body ?? {}
-  const langs = ['en', 'fr']
   if (
     typeof text !== 'string' ||
     !text.trim() ||
     text.length > 4000 ||
-    !langs.includes(sourceLang) ||
-    !langs.includes(targetLang) ||
+    !SUPPORTED.has(sourceLang) ||
+    !SUPPORTED.has(targetLang) ||
     sourceLang === targetLang
   ) {
     return res.status(400).json({ error: 'Invalid translation request.' })
@@ -100,6 +116,40 @@ app.post('/api/translate', async (req, res) => {
   }
 })
 
+app.post('/api/suggest', async (req, res) => {
+  const { history, forSpeaker, lang } = req.body ?? {}
+  if (
+    (forSpeaker !== 'clinician' && forSpeaker !== 'patient') ||
+    !SUPPORTED.has(lang) ||
+    (history !== undefined && !Array.isArray(history))
+  ) {
+    return res.status(400).json({ error: 'Invalid suggestion request.' })
+  }
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(500).json({ error: 'OPENROUTER_API_KEY is not configured.' })
+  }
+
+  const controller = new AbortController()
+  res.on('close', () => controller.abort())
+
+  try {
+    const suggestions = await suggestReplies({
+      history: sanitizeHistory(history),
+      forSpeaker,
+      lang,
+      signal: controller.signal,
+    })
+    res.json({ suggestions })
+  } catch (err) {
+    if (controller.signal.aborted) {
+      console.log('[suggest] client disconnected — aborted')
+    } else {
+      console.error('[suggest]', err)
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Suggestion generation failed.' })
+    }
+  }
+})
+
 const STT_FORMATS = ['webm', 'ogg', 'mp3', 'wav', 'm4a', 'flac', 'aac']
 
 app.post('/api/transcribe', async (req, res) => {
@@ -109,7 +159,7 @@ app.post('/api/transcribe', async (req, res) => {
     !audio ||
     audio.length > 25_000_000 ||
     !STT_FORMATS.includes(format) ||
-    !['en', 'fr'].includes(lang)
+    !SUPPORTED.has(lang)
   ) {
     return res.status(400).json({ error: 'Invalid transcription request.' })
   }
@@ -125,7 +175,7 @@ app.post('/api/transcribe', async (req, res) => {
       model: MODELS.stt,
       audioBase64: audio,
       format,
-      language: lang,
+      language: whisperCode(lang),
       signal: controller.signal,
     })
     res.json({ text })
@@ -140,8 +190,13 @@ app.post('/api/transcribe', async (req, res) => {
 })
 
 app.post('/api/tts', async (req, res) => {
-  const { text } = req.body ?? {}
-  if (typeof text !== 'string' || !text.trim() || text.length > 2000) {
+  const { text, lang } = req.body ?? {}
+  if (
+    typeof text !== 'string' ||
+    !text.trim() ||
+    text.length > 2000 ||
+    (lang !== undefined && !SUPPORTED.has(lang))
+  ) {
     return res.status(400).json({ error: 'Invalid speech request.' })
   }
   if (!process.env.OPENROUTER_API_KEY) {
@@ -155,7 +210,7 @@ app.post('/api/tts', async (req, res) => {
     const pcm = await synthesizeSpeech({
       model: MODELS.tts,
       input: text.trim(),
-      voice: MODELS.ttsVoice,
+      voice: ttsVoiceFor(lang, MODELS.ttsVoice),
       signal: controller.signal,
     })
     res.setHeader('Content-Type', 'audio/wav')

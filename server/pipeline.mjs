@@ -44,7 +44,7 @@ const tokenBudget = (chars) => Math.min(8000, Math.max(2000, Math.ceil(chars / 2
 
 export async function runExchange({ text, sourceLang, targetLang, mode, context, send, signal }) {
   // Stage 0 — MeSH terminology anchors
-  const anchors = findAnchors(text, sourceLang)
+  const anchors = findAnchors(text, sourceLang, targetLang)
   send('anchors', { anchors })
 
   // Stage A — forward translation, streamed, with conversation context

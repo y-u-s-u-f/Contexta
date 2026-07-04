@@ -1,4 +1,5 @@
 import type { Exchange } from '../lib/types'
+import { langNative, dirOf } from '../lib/languages'
 import { scoreColor } from './AccuracyBadge'
 
 interface Props {
@@ -13,8 +14,8 @@ interface Props {
  */
 export default function ConfirmationCard({ exchange, onConfirm, onDiscard }: Props) {
   const { score, issues, summary } = exchange
-  const sourceLabel = exchange.sourceLang === 'en' ? 'English' : 'Français'
-  const targetLabel = exchange.targetLang === 'en' ? 'English' : 'Français'
+  const sourceLabel = langNative(exchange.sourceLang)
+  const targetLabel = langNative(exchange.targetLang)
 
   return (
     <div role="alert" className="mt-3 overflow-hidden rounded-xl border border-amber-300/80 bg-amber-50/90">
@@ -54,19 +55,19 @@ export default function ConfirmationCard({ exchange, onConfirm, onDiscard }: Pro
           <p className="mb-1 text-[10px] font-bold tracking-widest text-amber-800/70 uppercase">
             Original · {sourceLabel}
           </p>
-          <p className="text-[13px] leading-relaxed text-slate-800">{exchange.original}</p>
+          <p className="text-[13px] leading-relaxed text-slate-800" lang={exchange.sourceLang} dir={dirOf(exchange.sourceLang)}>{exchange.original}</p>
         </div>
         <div>
           <p className="mb-1 text-[10px] font-bold tracking-widest text-amber-800/70 uppercase">
             Heard back as · {sourceLabel}
           </p>
-          <p className="text-[13px] leading-relaxed text-slate-800">{exchange.backTranslation || '—'}</p>
+          <p className="text-[13px] leading-relaxed text-slate-800" lang={exchange.sourceLang} dir={dirOf(exchange.sourceLang)}>{exchange.backTranslation || '—'}</p>
         </div>
         <div className="sm:col-span-2">
           <p className="mb-1 text-[10px] font-bold tracking-widest text-amber-800/70 uppercase">
             Proposed translation · {targetLabel}
           </p>
-          <p className="text-[13px] leading-relaxed text-slate-600 italic">{exchange.translation}</p>
+          <p className="text-[13px] leading-relaxed text-slate-600 italic" lang={exchange.targetLang} dir={dirOf(exchange.targetLang)}>{exchange.translation}</p>
         </div>
       </div>
 

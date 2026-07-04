@@ -7,7 +7,7 @@ interface Props {
 const STEPS = [
   {
     title: 'Translate',
-    desc: 'Context-aware medical translation, anchored to Le MeSH bilingue.',
+    desc: 'Context-aware medical translation with verified terminology anchors.',
   },
   {
     title: 'Back-translate',
@@ -37,7 +37,7 @@ export default function EmptyState({ onQuickPhrase }: Props) {
 
       <h1 className="font-brand mt-5 text-[32px] font-semibold tracking-tight text-ink">Every word, verified.</h1>
       <p className="mt-2 max-w-md text-[14.5px] leading-relaxed text-slate-500">
-        Contexta interprets live between you and your patient — English ⇄ Français — and proves that each
+        Contexta interprets live between you and your patient — across the languages you choose — and proves that each
         translation kept its clinical meaning.
       </p>
 

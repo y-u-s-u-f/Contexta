@@ -267,7 +267,9 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 // Match with Unicode-aware boundaries (\b breaks on accented letters), longest term
 // first so "type 2 diabetes" wins over "diabetes", one anchor per glossary entry, and
 // no overlapping matches.
-export function findAnchors(text, sourceLang) {
+export function findAnchors(text, sourceLang, targetLang) {
+  const pair = new Set([sourceLang, targetLang])
+  if (!(pair.has('en') && pair.has('fr'))) return []
   const candidates = []
   for (const entry of GLOSSARY) {
     const terms =
