@@ -1,0 +1,45 @@
+:root {
+  /* ---- Signal (teal → emerald) ---- */
+  --signal-900: #052a24;
+  --signal-700: #0b5c4d;
+  --signal-500: #12b886;
+  --signal-400: #2fd8a4;
+  --signal-glow: #38f5c0;
+
+  /* ---- Patient voice (indigo) ---- */
+  --indigo-500: #6366f1;
+  --indigo-300: #a5b4fc;
+
+  /* ---- Warn / held (amber) ---- */
+  --amber-400: #f5b642;
+
+  /* ---- Dark hero ---- */
+  --ink-black: #080b0c;
+  --ink-panel: #0c1413;
+  --ink-line: rgba(230, 245, 240, 0.1);
+  --porcelain: #eef2f0;
+  --porcelain-dim: rgba(238, 242, 240, 0.62);
+  --porcelain-faint: rgba(238, 242, 240, 0.4);
+
+  /* ---- Light editorial ---- */
+  --paper: #f7f7f4;
+  --paper-2: #eeeeea;
+  --ink: #0e1b1a;
+  --ink-2: #33423f;
+  --ink-3: rgba(14, 27, 26, 0.55);
+  --ink-line-light: rgba(14, 27, 26, 0.1);
+
+  /* ---- Type ---- */
+  --serif: "Fraunces", "Times New Roman", serif;
+  --sans: "Inter", system-ui, -apple-system, sans-serif;
+  --scripts: "Noto Sans Arabic", "Noto Sans Devanagari", "Noto Sans SC", var(--sans);
+
+  /* ---- Easing (signature curves) ---- */
+  --e-signal: cubic-bezier(0.16, 1, 0.3, 1);   /* expo.out — entrances, settles */
+  --e-glide: cubic-bezier(0.22, 1, 0.36, 1);   /* power4.out — reveals */
+  --e-swift: cubic-bezier(0.4, 0, 0.1, 1);     /* micro-interactions */
+
+  /* ---- Rhythm ---- */
+  --pad-x: clamp(1.25rem, 5vw, 7rem);
+  --maxw: 1240px;
+}

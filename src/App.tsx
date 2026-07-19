@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Exchange, HistoryEntry, Lang, Mode, Speaker } from './lib/types'
 import { CONFIDENCE_THRESHOLD } from './lib/types'
-import { fetchHealth, streamTranslate } from './lib/api'
+import { createEscalation, fetchHealth, openEscalationStream, streamTranslate } from './lib/api'
+import type { EscalationTrigger } from './lib/api'
 import { speak } from './lib/speech'
+import type { TranscriptAudio } from './lib/speech'
+import { DEFAULT_SPECIALTY } from './lib/specialties'
 import Header from './components/Header'
+import Onboarding from './components/Onboarding'
 import EmptyState from './components/EmptyState'
 import MessageBubble from './components/MessageBubble'
 import SuggestedReplies from './components/SuggestedReplies'
@@ -19,6 +23,12 @@ export default function App() {
   const [healthOk, setHealthOk] = useState<boolean | null>(null)
   const [playingId, setPlayingId] = useState<string | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>([])
+  // Transient, non-blocking notice (e.g. a failed escalation request).
+  const [notice, setNotice] = useState<string | null>(null)
+  // The pre-paint script in index.html already resolved stored/system theme.
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const [specialty, setSpecialty] = useState(() => localStorage.getItem('contexta-specialty') ?? DEFAULT_SPECIALTY)
+  const [onboarded, setOnboarded] = useState(() => localStorage.getItem('contexta-onboarding-complete') === 'true')
 
   const exchangesRef = useRef(exchanges)
   exchangesRef.current = exchanges
@@ -27,6 +37,7 @@ export default function App() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const prevCountRef = useRef(0)
   const suggestSeqRef = useRef(0) // increments per fetch AND per new exchange, for stale-drop
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     fetchHealth().then((h) => setHealthOk(h?.ok ?? null))
@@ -49,13 +60,16 @@ export default function App() {
   // Never let an error downgrade a settled or gated exchange: a low-scoring
   // translation must stay blurred behind its confirmation card even if the
   // connection drops afterwards.
-  const SETTLED: Exchange['status'][] = ['auto', 'confirmed', 'needs_confirmation', 'rejected']
+  const SETTLED: Exchange['status'][] = ['auto', 'confirmed', 'needs_confirmation', 'rejected', 'escalated', 'human_verified']
+
+  // Exchanges whose translation actually reached the other person (context, suggestions).
+  const DELIVERED: Exchange['status'][] = ['auto', 'confirmed', 'human_verified']
   const patchError = (id: string, message: string) =>
     setExchanges((prev) =>
       prev.map((e) => (e.id === id && !SETTLED.includes(e.status) ? { ...e, status: 'error', error: message } : e)),
     )
 
-  async function submit(text: string, asSpeaker: Speaker, srcOverride?: Lang, tgtOverride?: Lang) {
+  async function submit(text: string, asSpeaker: Speaker, srcOverride?: Lang, tgtOverride?: Lang, audio?: TranscriptAudio) {
     const trimmed = text.trim()
     if (!trimmed || busy) return
     const srcLang = srcOverride ?? partyLang[asSpeaker]
@@ -63,7 +77,7 @@ export default function App() {
     const id = crypto.randomUUID()
     // Context = the exchanges that actually reached the other person
     const context = exchangesRef.current
-      .filter((e) => e.status === 'auto' || e.status === 'confirmed')
+      .filter((e) => DELIVERED.includes(e.status))
       .slice(-6)
       .map((e) => ({ speaker: e.speaker, sourceLang: e.sourceLang, original: e.original }))
 
@@ -84,6 +98,7 @@ export default function App() {
         status: 'translating',
         mode,
         timestamp: Date.now(),
+        ...(audio && { audioUrl: audio.audioUrl, audioStart: audio.audioStart, audioEnd: audio.audioEnd }),
       },
     ])
     setDraft('')
@@ -94,14 +109,16 @@ export default function App() {
     abortRef.current = ctrl
     try {
       await streamTranslate(
-        { text: trimmed, sourceLang: srcLang, targetLang: tgtLang, mode, context },
+        { id, text: trimmed, sourceLang: srcLang, targetLang: tgtLang, mode, context, specialty },
         {
           onAnchors: (anchors) => patch(id, { anchors }),
+          onEnrichment: (enrichment) => patch(id, { enrichment }),
           onDelta: (t) =>
             setExchanges((prev) => prev.map((e) => (e.id === id ? { ...e, translation: e.translation + t } : e))),
           onTranslation: (t) => patch(id, { translation: t, status: 'backtranslating' }),
           onStage: (stage) => patch(id, { status: stage }),
           onBackTranslation: (t) => patch(id, { backTranslation: t }),
+          onRouting: (routing) => patch(id, { routing }),
           onVerdict: (v) => {
             const delivered = v.score !== null && v.score >= CONFIDENCE_THRESHOLD
             patch(id, {
@@ -129,7 +146,7 @@ export default function App() {
     const lang = partyLang[forSpeaker]
     const seq = ++suggestSeqRef.current
     const history: HistoryEntry[] = exchangesRef.current
-      .filter((e) => e.status === 'auto' || e.status === 'confirmed')
+      .filter((e) => DELIVERED.includes(e.status))
       .slice(-8)
       .map((e) => ({ speaker: e.speaker, lang: e.sourceLang, text: e.original }))
     try {
@@ -148,10 +165,57 @@ export default function App() {
     }
   }
 
+  const showNotice = (message: string) => {
+    setNotice(message)
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = setTimeout(() => setNotice(null), 6000)
+  }
+
+  const escalate = async (id: string, trigger: EscalationTrigger[]) => {
+    const ex = exchangesRef.current.find((e) => e.id === id)
+    if (!ex || ex.status === 'escalated' || ex.status === 'human_verified') return
+    try {
+      await createEscalation(ex, trigger)
+      patch(id, { status: 'escalated' })
+    } catch (err) {
+      // Non-blocking: the exchange keeps its previous state and the chat stays usable.
+      showNotice(err instanceof Error ? err.message : 'Could not request a human translator.')
+    }
+  }
+
+  // Listen for human-translator resolutions while any exchange is out for review.
+  const hasEscalated = exchanges.some((e) => e.status === 'escalated')
+  useEffect(() => {
+    if (!hasEscalated) return
+    return openEscalationStream({
+      onResolved: (esc) => {
+        const exchangeId = esc.exchange?.id
+        if (!exchangeId) return
+        setExchanges((prev) =>
+          prev.map((e) =>
+            e.id === exchangeId && e.status === 'escalated'
+              ? {
+                  ...e,
+                  humanCorrection: esc.correctedTranslation ?? e.translation,
+                  translation: esc.correctedTranslation ?? e.translation,
+                  status: 'human_verified',
+                }
+              : e,
+          ),
+        )
+      },
+    })
+  }, [hasEscalated])
+
   const confirm = (id: string) => {
     patch(id, { status: 'confirmed' })
     const ex = exchangesRef.current.find((e) => e.id === id)
     if (ex) void fetchSuggestions(otherOf(ex.speaker))
+    fetch('/api/exchange-action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action: 'confirmed' }),
+    }).catch((err) => console.warn('[audit]', err))
   }
 
   const discard = (id: string) => {
@@ -163,11 +227,17 @@ export default function App() {
     setDraft(ex.original)
     setSuggestions([])
     suggestSeqRef.current++
+    fetch('/api/exchange-action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, action: 'rejected' }),
+    }).catch((err) => console.warn('[audit]', err))
   }
 
   const retry = (id: string) => {
     const ex = exchangesRef.current.find((e) => e.id === id)
     if (!ex || busy) return
+    if (ex.audioUrl) URL.revokeObjectURL(ex.audioUrl)
     setExchanges((prev) => prev.filter((e) => e.id !== id))
     setSuggestions([])
     suggestSeqRef.current++
@@ -198,10 +268,28 @@ export default function App() {
   const onSwap = () => setPartyLang((pl) => ({ clinician: pl.patient, patient: pl.clinician }))
 
   const pickSuggestion = (text: string) => {
-    const last = [...exchangesRef.current].reverse().find((e) => e.status === 'auto' || e.status === 'confirmed')
+    const last = [...exchangesRef.current].reverse().find((e) => DELIVERED.includes(e.status))
     const replyParty: Speaker = last ? otherOf(last.speaker) : speaker
     setSpeaker(replyParty)
     setDraft(text)
+  }
+
+  const toggleTheme = () => {
+    const next = !dark
+    setDark(next)
+    document.documentElement.classList.toggle('dark', next)
+    localStorage.setItem('contexta-theme', next ? 'dark' : 'light')
+  }
+
+  const changeSpecialty = (value: string) => {
+    setSpecialty(value)
+    localStorage.setItem('contexta-specialty', value)
+  }
+
+  const completeOnboarding = (value: string) => {
+    changeSpecialty(value)
+    localStorage.setItem('contexta-onboarding-complete', 'true')
+    setOnboarded(true)
   }
 
   const reset = () => {
@@ -209,6 +297,8 @@ export default function App() {
     abortRef.current?.abort()
     stopSpeechRef.current()
     setPlayingId(null)
+    // Release any in-memory audio clips attached to recorded exchanges.
+    exchangesRef.current.forEach((e) => e.audioUrl && URL.revokeObjectURL(e.audioUrl))
     setExchanges([])
     setDraft('')
     setSuggestions([])
@@ -217,13 +307,18 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
+      {!onboarded && <Onboarding onComplete={completeOnboarding} />}
       <Header
         mode={mode}
         onModeChange={setMode}
         onReset={reset}
+        dark={dark}
+        onToggleTheme={toggleTheme}
         healthOk={healthOk}
         sourceLang={partyLang[speaker]}
         targetLang={partyLang[otherOf(speaker)]}
+        specialty={specialty}
+        onSpecialtyChange={changeSpecialty}
       />
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-4 pt-6 pb-8">
@@ -257,6 +352,7 @@ export default function App() {
                   onDiscard={() => discard(ex.id)}
                   onRetry={() => retry(ex.id)}
                   onPlayToggle={() => togglePlay(ex)}
+                  onEscalate={(trigger) => void escalate(ex.id, trigger)}
                 />
               ))}
               <div ref={bottomRef} />
@@ -264,8 +360,20 @@ export default function App() {
           )}
         </div>
       </main>
+      {notice && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-32 z-50 flex justify-center px-4">
+          <button
+            type="button"
+            role="alert"
+            onClick={() => setNotice(null)}
+            className="pointer-events-auto rounded-full bg-rose-50 px-4 py-2 text-[12px] font-semibold text-rose-700 ring-1 ring-rose-200 shadow-lg dark:bg-rose-950/90 dark:text-rose-300 dark:ring-rose-500/30"
+          >
+            {notice}
+          </button>
+        </div>
+      )}
       {(() => {
-        const last = [...exchanges].reverse().find((e) => e.status === 'auto' || e.status === 'confirmed')
+        const last = [...exchanges].reverse().find((e) => DELIVERED.includes(e.status))
         const replyParty: Speaker = last ? otherOf(last.speaker) : 'patient'
         return (
           <SuggestedReplies
@@ -287,7 +395,7 @@ export default function App() {
         draft={draft}
         onDraftChange={setDraft}
         busy={busy}
-        onSend={(text) => void submit(text, speaker)}
+        onSend={(text, audio) => void submit(text, speaker, undefined, undefined, audio)}
       />
     </div>
   )

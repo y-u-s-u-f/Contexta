@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Lang, Speaker } from '../lib/types'
 import { LANGUAGES, langNative, dirOf } from '../lib/languages'
 import { useSpeechInput } from '../lib/speech'
+import type { TranscriptAudio } from '../lib/speech'
 
 interface Props {
   speaker: Speaker
@@ -14,7 +15,7 @@ interface Props {
   draft: string
   onDraftChange: (d: string) => void
   busy: boolean
-  onSend: (text: string) => void
+  onSend: (text: string, audio?: TranscriptAudio) => void
 }
 
 export default function Composer({
@@ -33,10 +34,18 @@ export default function Composer({
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeMicRef = useRef('')
   const prevSourceLangRef = useRef(sourceLang)
+  // Holds the source clip for the current unsent draft. Ownership transfers to the
+  // Exchange on send (cleared without revoke); a re-dictation into the same draft
+  // supersedes the prior unsent clip, whose URL we revoke to avoid a leak.
+  const micAudioRef = useRef<TranscriptAudio | null>(null)
 
-  const { toggle, cancel, listening, transcribing, error, supported } = useSpeechInput((text) => {
+  const { toggle, cancel, listening, transcribing, error, supported } = useSpeechInput((text, audio) => {
     const base = draftBeforeMicRef.current
     onDraftChange(base ? `${base} ${text}` : text)
+    if (audio) {
+      if (micAudioRef.current) URL.revokeObjectURL(micAudioRef.current.audioUrl)
+      micAudioRef.current = audio
+    }
   })
 
   useEffect(() => {
@@ -65,7 +74,10 @@ export default function Composer({
     // cancel, not stop: a late final recognition result must not repopulate the
     // composer with the text we are sending right now
     cancel()
-    onSend(draft)
+    // Hand any dictated clip to the Exchange (App revokes it on session reset).
+    const audio = micAudioRef.current ?? undefined
+    micAudioRef.current = null
+    onSend(draft, audio)
   }
 
   const micToggle = () => {
@@ -78,7 +90,7 @@ export default function Composer({
   const canSend = Boolean(draft.trim()) && !busy
 
   return (
-    <footer className="sticky bottom-0 z-20 border-t border-slate-900/5 bg-white/75 backdrop-blur-xl">
+    <footer className="sticky bottom-0 z-20 border-t border-slate-900/5 bg-white/75 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/75">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-4 pt-3 pb-2.5">
         {/* Language pair */}
         <div className="flex items-center gap-2" role="group" aria-label="Language pair">
@@ -86,7 +98,7 @@ export default function Composer({
             value={sourceLang}
             onChange={(e) => onSourceLangChange(e.target.value as Lang)}
             aria-label="Source language"
-            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-teal-600/40"
+            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-teal-600/40 dark:bg-white/10 dark:text-slate-200"
           >
             {LANGUAGES.map((l) => (
               <option key={l.code} value={l.code} disabled={l.code === targetLang}>
@@ -99,7 +111,7 @@ export default function Composer({
             onClick={onSwap}
             title="Swap languages"
             aria-label="Swap languages"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900/5 text-slate-500 transition hover:text-slate-700"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900/5 text-slate-500 transition hover:text-slate-700 dark:bg-white/10 dark:text-slate-400 dark:hover:text-slate-200"
           >
             <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M7 4 3 8l4 4" />
@@ -112,7 +124,7 @@ export default function Composer({
             value={targetLang}
             onChange={(e) => onTargetLangChange(e.target.value as Lang)}
             aria-label="Target language"
-            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-indigo-600/40"
+            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-indigo-600/40 dark:bg-white/10 dark:text-slate-200"
           >
             {LANGUAGES.map((l) => (
               <option key={l.code} value={l.code} disabled={l.code === sourceLang}>
@@ -123,7 +135,7 @@ export default function Composer({
         </div>
 
         {/* Who is speaking */}
-        <div className="flex rounded-2xl bg-slate-900/5 p-1" role="group" aria-label="Active speaker">
+        <div className="flex rounded-2xl bg-slate-900/5 p-1 dark:bg-white/10" role="group" aria-label="Active speaker">
           {(['clinician', 'patient'] as Speaker[]).map((s) => {
             const active = speaker === s
             const activeCls = s === 'clinician' ? 'bg-teal-700 text-white shadow-md shadow-teal-700/25' : 'bg-indigo-600 text-white shadow-md shadow-indigo-600/25'
@@ -134,7 +146,7 @@ export default function Composer({
                 onClick={() => onSpeakerChange(s)}
                 aria-pressed={active}
                 className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-3 py-2 transition ${
-                  active ? activeCls : 'text-slate-500 hover:text-slate-700'
+                  active ? activeCls : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 {s === 'clinician' ? (
@@ -168,7 +180,7 @@ export default function Composer({
             submit()
           }}
         >
-          <div className="flex min-w-0 flex-1 items-end rounded-2xl bg-white ring-1 ring-slate-900/10 transition focus-within:ring-2 focus-within:ring-teal-600/40">
+          <div className="flex min-w-0 flex-1 items-end rounded-2xl bg-white ring-1 ring-slate-900/10 transition focus-within:ring-2 focus-within:ring-teal-600/40 dark:bg-slate-800 dark:ring-white/10">
             <textarea
               ref={textareaRef}
               value={draft}
@@ -183,7 +195,7 @@ export default function Composer({
               lang={sourceLang}
               dir={dirOf(sourceLang)}
               placeholder={`Type in ${langNative(sourceLang)} — or tap the mic to speak`}
-              className="max-h-[140px] min-w-0 flex-1 resize-none bg-transparent px-4 py-3 text-[15px] leading-snug outline-none placeholder:text-slate-400"
+              className="max-h-[140px] min-w-0 flex-1 resize-none bg-transparent px-4 py-3 text-[15px] leading-snug outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500"
             />
             {supported && (
               <button
@@ -198,8 +210,8 @@ export default function Composer({
                   listening
                     ? 'mic-live bg-rose-600 text-white'
                     : transcribing
-                      ? 'bg-slate-100 text-slate-400'
-                      : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
+                      ? 'bg-slate-100 text-slate-400 dark:bg-slate-700 dark:text-slate-500'
+                      : 'bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600'
                 }`}
               >
                 {transcribing ? (
@@ -240,11 +252,11 @@ export default function Composer({
         </form>
 
         {error ? (
-          <p role="alert" className="pb-0.5 text-center text-[10.5px] font-medium text-rose-600">
+          <p role="alert" className="pb-0.5 text-center text-[10.5px] font-medium text-rose-600 dark:text-rose-400">
             {error}
           </p>
         ) : (
-          <p className="pb-0.5 text-center text-[10.5px] text-slate-500">
+          <p className="pb-0.5 text-center text-[10.5px] text-slate-500 dark:text-slate-400">
             Contexta translates — it never diagnoses. Every phrase is verified by an independent back-translation.
           </p>
         )}

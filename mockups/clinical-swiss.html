@@ -1,0 +1,871 @@
+<!-- Contexta Health — Interpreter mockup — direction: Clinical Swiss minimal -->
+<title>Contexta Health — Live Interpreter</title>
+<style>
+/* ============================================================
+   COLOR CONTRACT — every color in this file derives from the
+   custom properties below. Re-theme by editing this block only.
+   Tints elsewhere are made with color-mix() of these variables.
+   ============================================================ */
+:root {
+  --bg:            #F6F5F1;  /* page paper */
+  --surface:       #FFFFFF;  /* cards, gate panel */
+  --text:          #16150F;  /* primary ink */
+  --text-muted:    #5D5B54;  /* secondary ink */
+  --text-faint:    #9B988E;  /* tertiary ink, disabled */
+  --accent:        #C8102E;  /* the single disciplined accent (Swiss red) */
+  --ok:            #1F6B45;  /* verified */
+  --warn:          #96660A;  /* held / pending review */
+  --danger:        #A9151F;  /* clinical-risk marks */
+  --border:        #DEDBD2;  /* hairline rules */
+  --border-strong: #16150F;  /* structural rules (matches ink) */
+  --on-ink:        #F6F5F1;  /* text set on solid ink surfaces */
+
+  --font-sans: "Helvetica Neue", Helvetica, Arial, "Liberation Sans", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html { background: var(--bg); }
+
+body {
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 48px;
+}
+
+/* ---------- micro-label utility ---------- */
+.lbl {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* ============================ HEADER ============================ */
+header.masthead {
+  padding-top: 40px;
+}
+
+.mast-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 32px;
+  padding-bottom: 20px;
+  border-bottom: 3px solid var(--border-strong);
+}
+
+.wordmark {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.wordmark span { font-weight: 400; color: var(--text-muted); }
+
+.mast-tag {
+  font-size: 13px;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.status b { color: var(--ok); font-weight: 500; }
+.status-dot {
+  width: 7px; height: 7px;
+  background: var(--ok);
+  animation: pulse 2.4s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+/* session data strip */
+.session {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 32px;
+  padding: 16px 0 22px;
+  border-bottom: 1px solid var(--border);
+}
+.session .datum .lbl { display: block; margin-bottom: 3px; }
+.session .datum .val {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ======================== TRANSCRIPT TABLE ====================== */
+.col-heads {
+  display: grid;
+  grid-template-columns: 168px 1fr 176px;
+  gap: 40px;
+  padding: 12px 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.exchange {
+  display: grid;
+  grid-template-columns: 168px 1fr 176px;
+  gap: 40px;
+  padding: 30px 0 34px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* --- meta column --- */
+.ex-meta { font-variant-numeric: tabular-nums; }
+.ex-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  margin-bottom: 10px;
+}
+.ex-speaker {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.ex-speaker.patient { font-weight: 400; }
+.ex-name { font-size: 12px; color: var(--text-muted); margin-top: 1px; }
+.ex-facts {
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  line-height: 2;
+  text-transform: uppercase;
+}
+
+/* --- body column --- */
+.utter { max-width: 62ch; }
+.utter .lbl { display: block; margin-bottom: 5px; }
+.orig { font-size: 15px; color: var(--text-muted); letter-spacing: -0.005em; }
+.orig-block { margin-bottom: 18px; }
+.trans {
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.45;
+}
+.trans-row { display: flex; gap: 14px; align-items: flex-start; }
+
+/* small square icon buttons */
+.icon-btn {
+  flex: none;
+  width: 28px; height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  margin-top: 2px;
+}
+.icon-btn:hover { background: var(--text); color: var(--on-ink); }
+.icon-btn svg { display: block; }
+
+.replay-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.replay-chip:hover { border-color: var(--border-strong); color: var(--text); }
+
+/* --- verification column --- */
+.ex-verify { text-align: left; }
+.score {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.score.held { color: var(--warn); }
+.gauge {
+  height: 3px;
+  background: color-mix(in srgb, var(--text) 10%, var(--bg));
+  margin: 10px 0 8px;
+  width: 120px;
+}
+.gauge i { display: block; height: 100%; background: var(--ok); }
+.gauge.held i { background: var(--warn); }
+.v-status {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 500;
+}
+.v-status.ok { color: var(--ok); }
+.v-status.held { color: var(--warn); }
+.v-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  max-width: 150px;
+}
+
+/* human-verified stamp */
+.stamp {
+  display: inline-block;
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+}
+
+/* correction note inside body */
+.correction {
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-left: 2px solid var(--ok);
+  background: color-mix(in srgb, var(--ok) 5%, var(--bg));
+  font-size: 12px;
+  color: var(--text-muted);
+  max-width: 60ch;
+}
+.correction s { color: var(--text-faint); }
+.correction b { color: var(--text); font-weight: 500; }
+
+/* ======================= GATED EXCHANGE ======================= */
+.gate {
+  border: 1px solid var(--border-strong);
+  border-top: 4px solid var(--warn);
+  background: var(--surface);
+  max-width: 68ch;
+}
+.gate-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.gate-flag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  padding: 4px 8px;
+}
+.gate-head p { font-size: 12px; color: var(--text-muted); }
+
+.gate section { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.gate section .lbl { display: block; margin-bottom: 7px; }
+.gate-draft { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; line-height: 1.5; }
+.gate-draft mark {
+  background: color-mix(in srgb, var(--danger) 11%, var(--surface));
+  color: var(--danger);
+  border-bottom: 2px solid var(--danger);
+  padding: 0 2px;
+}
+.gate-back { font-size: 14px; color: var(--text-muted); line-height: 1.55; }
+.gate-back em { font-style: normal; color: var(--danger); }
+
+.issue { display: flex; gap: 12px; align-items: baseline; }
+.issue + .issue { margin-top: 9px; }
+.issue code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+.issue p { font-size: 12.5px; color: var(--text-muted); }
+
+.gate-actions { display: flex; gap: 10px; padding: 16px 20px; }
+.btn {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 11px 16px;
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+}
+.btn:hover { background: color-mix(in srgb, var(--text) 6%, var(--surface)); }
+.btn.primary { background: var(--text); color: var(--on-ink); border-color: var(--border-strong); }
+.btn.primary:hover { background: color-mix(in srgb, var(--text) 84%, var(--bg)); }
+.btn.escalate { border-color: var(--accent); color: var(--accent); }
+.btn.escalate:hover { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+
+/* ======================= STREAMING EXCHANGE ==================== */
+.stream-text .caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  background: var(--accent);
+  vertical-align: text-bottom;
+  margin-left: 2px;
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink { 50% { opacity: 0; } }
+
+.stages { list-style: none; display: flex; gap: 26px; margin-top: 16px; }
+.stages li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.stages li::before { content: ""; width: 8px; height: 8px; border: 1px solid var(--border-strong); }
+.stages li.done { color: var(--text); }
+.stages li.done::before { background: var(--text); }
+.stages li.active { color: var(--accent); }
+.stages li.active::before { border-color: var(--accent); background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.stages li.todo { color: var(--text-faint); }
+.stages li.todo::before { border-color: var(--text-faint); }
+
+.score-pending {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--text-faint);
+  letter-spacing: 0.1em;
+  line-height: 1;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+/* ========================= COMPOSER =========================== */
+.composer-wrap {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  border-top: 3px solid var(--border-strong);
+  margin-top: -1px; /* sit on last hairline */
+}
+.composer { padding: 18px 0 26px; }
+
+.chips-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.chips-row .lbl { flex: none; }
+.chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  padding: 8px 14px;
+  font-size: 13px;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--border-strong); }
+
+.input-row { display: flex; align-items: flex-end; gap: 14px; }
+.field { flex: 1; }
+.field .lbl { display: block; margin-bottom: 6px; }
+.field input {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  letter-spacing: -0.01em;
+  padding: 8px 2px 10px;
+  color: var(--text);
+  outline: none;
+}
+.field input::placeholder { color: var(--text-faint); }
+.field input:focus { border-bottom: 2px solid var(--accent); padding-bottom: 9px; }
+
+.tool-btn {
+  width: 46px; height: 46px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.tool-btn:hover { background: var(--text); color: var(--on-ink); }
+.send-btn {
+  height: 46px;
+  flex: none;
+  padding: 0 24px;
+  background: var(--text);
+  color: var(--on-ink);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.send-btn:hover { background: color-mix(in srgb, var(--text) 84%, var(--bg)); }
+
+.controls-row {
+  display: flex;
+  align-items: center;
+  gap: 40px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+.control { display: flex; align-items: center; gap: 12px; }
+.control .lbl { flex: none; }
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+}
+.seg button {
+  border: 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 9px 14px;
+  cursor: pointer;
+}
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button.on { background: var(--text); color: var(--on-ink); }
+
+.lang-pair { display: inline-flex; align-items: center; border: 1px solid var(--border-strong); }
+.lang-pair select {
+  appearance: none;
+  border: 0;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text);
+  padding: 9px 12px;
+  cursor: pointer;
+  outline: none;
+}
+.swap-btn {
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+  width: 34px;
+  align-self: stretch;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.swap-btn:hover { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+
+.composer-note {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+/* ========================= RESPONSIVE ========================= */
+@media (max-width: 980px) {
+  .page { padding: 0 24px; }
+  .session { grid-template-columns: repeat(2, 1fr); gap: 16px 24px; }
+  .col-heads { display: none; }
+  .exchange { grid-template-columns: 1fr; gap: 14px; }
+  .ex-verify { border-top: 1px solid var(--border); padding-top: 12px; }
+  .controls-row { gap: 18px; }
+}
+</style>
+
+<div class="page">
+
+  <!-- ============================ HEADER ============================ -->
+  <header class="masthead">
+    <div class="mast-row">
+      <div>
+        <h1 class="wordmark">Contexta <span>Health</span></h1>
+        <p class="mast-tag">Live medical interpretation, independently verified.</p>
+      </div>
+      <div class="status" aria-label="Service status">
+        <span class="status-dot"></span>
+        <span><b>Operational</b>&ensp;·&ensp;Chain: translate / back-translate / judge</span>
+      </div>
+    </div>
+    <div class="session">
+      <div class="datum"><span class="lbl">Session</span><span class="val">Nº 2481</span></div>
+      <div class="datum"><span class="lbl">Setting</span><span class="val">Cardiology · Exam 4</span></div>
+      <div class="datum"><span class="lbl">Languages</span><span class="val">English ⇄ French</span></div>
+      <div class="datum"><span class="lbl">Delivery threshold</span><span class="val">Score ≥ 90</span></div>
+      <div class="datum"><span class="lbl">Date</span><span class="val">17 Jul 2026 · 14:31</span></div>
+    </div>
+  </header>
+
+  <!-- ======================== TRANSCRIPT ========================= -->
+  <main>
+    <div class="col-heads">
+      <span class="lbl">Nº / Speaker</span>
+      <span class="lbl">Original · Delivered translation</span>
+      <span class="lbl">Verification</span>
+    </div>
+
+    <!-- 01 — auto-verified 98 -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">01</div>
+        <div class="ex-speaker">Clinician</div>
+        <div class="ex-name">Dr. A. Osei</div>
+        <div class="ex-facts">14:31:12<br>EN → FR<br>Typed</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">English — original</span>
+          <p class="orig">Good morning. Can you describe the chest pain you have been having?</p>
+        </div>
+        <span class="lbl">French — delivered</span>
+        <div class="trans-row">
+          <button class="icon-btn" title="Play French audio" aria-label="Play translation audio">
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg>
+          </button>
+          <p class="trans">Bonjour. Pouvez-vous décrire la douleur thoracique que vous ressentez&nbsp;?</p>
+        </div>
+      </div>
+      <div class="ex-verify">
+        <div class="score">98</div>
+        <div class="gauge"><i style="width:98%"></i></div>
+        <div class="v-status ok">Auto-verified</div>
+        <p class="v-note">Back-translation matched. Delivered 14:31:15.</p>
+      </div>
+    </article>
+
+    <!-- 02 — auto-verified 96, dictated, replay control -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">02</div>
+        <div class="ex-speaker patient">Patient</div>
+        <div class="ex-name">L. Béchard</div>
+        <div class="ex-facts">14:31:58<br>FR → EN<br>Dictated</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">French — original</span>
+          <p class="orig">La douleur a commencé hier soir. C’est une pression au centre de la poitrine, qui irradie vers mon bras gauche.</p>
+          <button class="replay-chip" title="Replay dictation">
+            <svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 7a5 5 0 1 1-1.6-3.7"/><path d="M12 1v3h-3" fill="none"/></svg>
+            Replay dictation · 0:09
+          </button>
+        </div>
+        <span class="lbl">English — delivered</span>
+        <div class="trans-row">
+          <button class="icon-btn" title="Play English audio" aria-label="Play translation audio">
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg>
+          </button>
+          <p class="trans">The pain started last night. It is a pressure in the centre of my chest, radiating into my left arm.</p>
+        </div>
+      </div>
+      <div class="ex-verify">
+        <div class="score">96</div>
+        <div class="gauge"><i style="width:96%"></i></div>
+        <div class="v-status ok">Auto-verified</div>
+        <p class="v-note">Back-translation matched. Delivered 14:32:03.</p>
+      </div>
+    </article>
+
+    <!-- 03 — confirmed by clinician, 89 -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">03</div>
+        <div class="ex-speaker">Clinician</div>
+        <div class="ex-name">Dr. A. Osei</div>
+        <div class="ex-facts">14:33:20<br>EN → FR<br>Typed</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">English — original</span>
+          <p class="orig">On a scale of one to ten, how severe is the pain right now?</p>
+        </div>
+        <span class="lbl">French — delivered</span>
+        <div class="trans-row">
+          <button class="icon-btn" title="Play French audio" aria-label="Play translation audio">
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg>
+          </button>
+          <p class="trans">Sur une échelle de un à dix, quelle est l’intensité de la douleur en ce moment&nbsp;?</p>
+        </div>
+      </div>
+      <div class="ex-verify">
+        <div class="score">89</div>
+        <div class="gauge"><i style="width:89%"></i></div>
+        <div class="v-status ok">Clinician-confirmed</div>
+        <p class="v-note">Below threshold; reviewed and approved by Dr. Osei, 14:33:31.</p>
+      </div>
+    </article>
+
+    <!-- 04 — human-verified, corrected by live translator -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">04</div>
+        <div class="ex-speaker patient">Patient</div>
+        <div class="ex-name">L. Béchard</div>
+        <div class="ex-facts">14:34:05<br>FR → EN<br>Dictated</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">French — original</span>
+          <p class="orig">Environ sept sur dix. Je prends déjà de la trinitrine en spray, mais ça me soulage à peine.</p>
+        </div>
+        <span class="lbl">English — delivered</span>
+        <div class="trans-row">
+          <button class="icon-btn" title="Play English audio" aria-label="Play translation audio">
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg>
+          </button>
+          <p class="trans">About seven out of ten. I am already taking nitroglycerin spray, but it hardly relieves the pain.</p>
+        </div>
+        <div class="correction">
+          Correction — AI draft rendered “trinitrine en spray” as <s>“nitroglycerin tablets”</s>; delivered as <b>“nitroglycerin spray”</b>. Route of administration is clinically significant.
+        </div>
+      </div>
+      <div class="ex-verify">
+        <span class="stamp">Human-verified</span>
+        <div class="gauge"><i style="width:100%"></i></div>
+        <div class="v-status ok">Corrected &amp; delivered</div>
+        <p class="v-note">S. Mercier, certified medical interpreter — 14:34:41.</p>
+      </div>
+    </article>
+
+    <!-- 05 — auto-verified 97 -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">05</div>
+        <div class="ex-speaker patient">Patient</div>
+        <div class="ex-name">L. Béchard</div>
+        <div class="ex-facts">14:35:10<br>FR → EN<br>Dictated</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">French — original</span>
+          <p class="orig">D’accord. Est-ce que je peux continuer à prendre mon aspirine le matin&nbsp;?</p>
+        </div>
+        <span class="lbl">English — delivered</span>
+        <div class="trans-row">
+          <button class="icon-btn" title="Play English audio" aria-label="Play translation audio">
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg>
+          </button>
+          <p class="trans">All right. Can I keep taking my aspirin in the morning?</p>
+        </div>
+      </div>
+      <div class="ex-verify">
+        <div class="score">97</div>
+        <div class="gauge"><i style="width:97%"></i></div>
+        <div class="v-status ok">Auto-verified</div>
+        <p class="v-note">Back-translation matched. Delivered 14:35:14.</p>
+      </div>
+    </article>
+
+    <!-- 06 — GATED, 72, withheld draft + confirmation card -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">06</div>
+        <div class="ex-speaker">Clinician</div>
+        <div class="ex-name">Dr. A. Osei</div>
+        <div class="ex-facts">14:36:02<br>EN → FR<br>Typed</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">English — original</span>
+          <p class="orig">Do not take more than three sprays of nitroglycerin within fifteen minutes. If the pain does not ease, call us immediately.</p>
+        </div>
+
+        <div class="gate">
+          <div class="gate-head">
+            <span class="gate-flag">Withheld</span>
+            <p>Confidence 72 — below delivery threshold (90). The patient has not heard this. Review before delivery.</p>
+          </div>
+          <section>
+            <span class="lbl">Draft translation — French · not delivered</span>
+            <p class="gate-draft">« <mark>Prenez plus de trois</mark> pulvérisations de <mark>nitroprussiate</mark> en quinze minutes. Si la douleur ne se calme pas, appelez-nous immédiatement. »</p>
+          </section>
+          <section>
+            <span class="lbl">Back-translation — what the patient would actually hear, rendered back into English</span>
+            <p class="gate-back">“<em>Take more than three</em> sprays of <em>nitroprusside</em> within fifteen minutes. If the pain does not calm down, call us immediately.”</p>
+          </section>
+          <section>
+            <span class="lbl">Issues found by judge model</span>
+            <div class="issue">
+              <code>semantic_distortion</code>
+              <p>Negation lost — the prohibition “do not take more than three” reads as an instruction to take more than three.</p>
+            </div>
+            <div class="issue">
+              <code>terminology_substitution</code>
+              <p>“Nitroglycerin” rendered as “nitroprussiate” (sodium nitroprusside) — a different drug.</p>
+            </div>
+          </section>
+          <div class="gate-actions">
+            <button class="btn primary">Confirm &amp; deliver</button>
+            <button class="btn">Discard &amp; re-edit</button>
+            <button class="btn escalate">Escalate to human translator</button>
+          </div>
+        </div>
+      </div>
+      <div class="ex-verify">
+        <div class="score held">72</div>
+        <div class="gauge held"><i style="width:72%"></i></div>
+        <div class="v-status held">Gated — held</div>
+        <p class="v-note">2 issues flagged. Awaiting clinician decision.</p>
+      </div>
+    </article>
+
+    <!-- 07 — streaming: translating → back-translating → verifying -->
+    <article class="exchange">
+      <div class="ex-meta">
+        <div class="ex-num">07</div>
+        <div class="ex-speaker">Clinician</div>
+        <div class="ex-name">Dr. A. Osei</div>
+        <div class="ex-facts">14:38:47<br>EN → FR<br>Typed</div>
+      </div>
+      <div class="utter">
+        <div class="orig-block">
+          <span class="lbl">English — original</span>
+          <p class="orig">We are going to do an ECG now — it only takes a few minutes and it does not hurt.</p>
+        </div>
+        <span class="lbl">French — in progress · not yet delivered</span>
+        <p class="trans stream-text">Nous allons faire un électrocardiogramme maintenant — cela ne prend que quelques min<span class="caret"></span></p>
+        <ol class="stages">
+          <li class="done">01 Translate</li>
+          <li class="active">02 Back-translate</li>
+          <li class="todo">03 Verify</li>
+        </ol>
+      </div>
+      <div class="ex-verify">
+        <div class="score-pending">···</div>
+        <div class="gauge"><i style="width:0%"></i></div>
+        <div class="v-status">Verifying</div>
+        <p class="v-note">Score issued before anything is spoken aloud.</p>
+      </div>
+    </article>
+  </main>
+
+  <!-- ========================= COMPOSER ========================== -->
+  <div class="composer-wrap">
+    <div class="composer">
+
+      <div class="chips-row">
+        <span class="lbl">Suggested — English · clinician</span>
+        <button class="chip">Where exactly do you feel the pain?</button>
+        <button class="chip">Do you have any shortness of breath?</button>
+        <button class="chip">The ECG will only take a few minutes.</button>
+      </div>
+
+      <div class="input-row">
+        <div class="field">
+          <label class="lbl" for="msg">Message — English → French</label>
+          <input id="msg" type="text" placeholder="Type here, or dictate with the microphone…">
+        </div>
+        <button class="tool-btn" title="Dictate" aria-label="Dictate">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="6" y="1.5" width="4" height="7.5" rx="2" fill="currentColor" stroke="none"/>
+            <path d="M3.5 7.5a4.5 4.5 0 0 0 9 0"/>
+            <line x1="8" y1="12" x2="8" y2="14.5"/>
+          </svg>
+        </button>
+        <button class="send-btn">Translate ↦</button>
+      </div>
+
+      <div class="controls-row">
+        <div class="control">
+          <span class="lbl">Speaker</span>
+          <span class="seg">
+            <button class="on">Clinician</button>
+            <button>Patient</button>
+          </span>
+        </div>
+        <div class="control">
+          <span class="lbl">Languages</span>
+          <span class="lang-pair">
+            <select aria-label="Clinician language">
+              <option selected>EN — English</option>
+              <option>FR — French</option>
+              <option>ES — Spanish</option>
+              <option>AR — Arabic</option>
+              <option>ZH — Mandarin</option>
+              <option>HI — Hindi</option>
+              <option>UR — Urdu</option>
+              <option>PT — Portuguese</option>
+              <option>RU — Russian</option>
+              <option>DE — German</option>
+              <option>TR — Turkish</option>
+            </select>
+            <button class="swap-btn" title="Swap languages" aria-label="Swap languages">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4">
+                <path d="M1 4.5h10.5M9 1.5l3 3-3 3"/>
+                <path d="M13 9.5H2.5M5 6.5l-3 3 3 3"/>
+              </svg>
+            </button>
+            <select aria-label="Patient language">
+              <option>EN — English</option>
+              <option selected>FR — French</option>
+              <option>ES — Spanish</option>
+              <option>AR — Arabic</option>
+              <option>ZH — Mandarin</option>
+              <option>HI — Hindi</option>
+              <option>UR — Urdu</option>
+              <option>PT — Portuguese</option>
+              <option>RU — Russian</option>
+              <option>DE — German</option>
+              <option>TR — Turkish</option>
+            </select>
+          </span>
+        </div>
+        <div class="control">
+          <span class="lbl">Mode</span>
+          <span class="seg">
+            <button class="on" title="Natural phrasing">Refined</button>
+            <button title="Literal phrasing">Direct</button>
+          </span>
+        </div>
+        <span class="composer-note">Nothing is spoken to the patient below score 90</span>
+      </div>
+
+    </div>
+  </div>
+
+</div>

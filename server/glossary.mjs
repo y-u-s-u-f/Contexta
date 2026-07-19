@@ -304,6 +304,9 @@ export function findAnchors(text, sourceLang, targetLang) {
       anchors.push({
         source: m[0],
         target: sourceLang === 'en' ? entry.fr : entry.en[0],
+        // Canonical MeSH preferred term in the source language: `m[0]` may be a
+        // colloquial synonym, so `label` normalises it to the standardized reference.
+        label: sourceLang === 'en' ? entry.en[0] : entry.fr,
       })
       break
     }

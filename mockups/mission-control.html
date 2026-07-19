@@ -1,0 +1,776 @@
+<!-- Contexta Health — Interpreter Console · Dark mission-control mockup -->
+<title>Contexta Health — Interpreter Console</title>
+<style>
+/* ================================================================
+   COLOR CONTRACT — every color in this file derives from this block.
+   Re-theme the entire mockup by editing these variables only.
+   ================================================================ */
+:root{
+  --bg:            #070b12;  /* app background, deepest layer            */
+  --surface:       #0d1420;  /* cards, panels                            */
+  --surface-2:     #121b2a;  /* raised elements, inputs, chips           */
+  --border:        #1d2a3e;  /* hairline rules                           */
+  --border-strong: #2c3d58;  /* emphasized rules, control outlines       */
+  --text:          #d9e3f2;  /* primary text                             */
+  --text-muted:    #7f92ad;  /* secondary text, labels                   */
+  --text-faint:    #4c5d76;  /* tertiary text, withheld/dimmed content   */
+  --accent:        #57c8ff;  /* primary cyan — clinician, actions, focus */
+  --alt-accent:    #4ed4c0;  /* teal — patient channel                   */
+  --ok:            #45e0a0;  /* verified / nominal                       */
+  --warn:          #ffb454;  /* gated / needs confirmation               */
+  --danger:        #ff5d6e;  /* detected faults, suspect spans           */
+  --human:         #b78cff;  /* human-interpreter channel                */
+}
+
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg);
+  color:var(--text);
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+.mono{font-family:ui-monospace,"SF Mono","Cascadia Code",Menlo,Consolas,monospace}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+
+/* faint console grid on the deep background */
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    linear-gradient(color-mix(in srgb,var(--accent) 2.5%,transparent) 1px,transparent 1px),
+    linear-gradient(90deg,color-mix(in srgb,var(--accent) 2.5%,transparent) 1px,transparent 1px);
+  background-size:56px 56px;
+}
+
+.app{
+  position:relative;z-index:1;
+  display:grid;height:100vh;
+  grid-template-columns:minmax(0,1fr) 306px;
+  grid-template-rows:auto minmax(0,1fr) auto;
+}
+@media (max-width:1000px){
+  .app{grid-template-columns:minmax(0,1fr)}
+  .rail{display:none}
+}
+
+/* ============================== HEADER ============================== */
+header{
+  grid-column:1/-1;
+  display:flex;align-items:center;gap:20px;
+  padding:0 20px;height:52px;
+  background:color-mix(in srgb,var(--surface) 85%,var(--bg));
+  border-bottom:1px solid var(--border);
+}
+.brand{display:flex;align-items:baseline;gap:9px}
+.brand .name{font-weight:700;letter-spacing:.14em;font-size:15px}
+.brand .name em{font-style:normal;color:var(--accent)}
+.brand .sub{font-size:10px;letter-spacing:.22em;color:var(--text-muted)}
+.head-sep{width:1px;height:22px;background:var(--border-strong)}
+.readout{font-size:11px;letter-spacing:.06em;color:var(--text-muted)}
+.readout b{color:var(--text);font-weight:600}
+.head-right{margin-left:auto;display:flex;align-items:center;gap:18px}
+.status{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.12em;color:var(--ok)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);
+  box-shadow:0 0 8px color-mix(in srgb,var(--ok) 70%,transparent);
+  animation:pulse 2.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.enc{font-size:10px;letter-spacing:.14em;color:var(--text-faint);
+  border:1px solid var(--border);border-radius:3px;padding:3px 7px}
+
+/* =============================== FEED =============================== */
+.feed{grid-row:2;grid-column:1;overflow-y:auto;padding:22px 26px 14px}
+.feed-inner{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.daybreak{display:flex;align-items:center;gap:12px;color:var(--text-faint);
+  font-size:10px;letter-spacing:.2em;margin:2px 0 4px}
+.daybreak::before,.daybreak::after{content:"";flex:1;height:1px;background:var(--border)}
+
+/* ---- message card ---- */
+.msg{
+  background:color-mix(in srgb,var(--surface) 92%,var(--bg));
+  border:1px solid var(--border);border-radius:8px;
+  padding:12px 16px 10px;
+}
+.msg.clin{border-left:3px solid color-mix(in srgb,var(--accent) 65%,transparent)}
+.msg.pat{border-left:3px solid color-mix(in srgb,var(--alt-accent) 65%,transparent)}
+
+.msg-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+.tag{font-size:10px;font-weight:700;letter-spacing:.16em;padding:2px 8px;border-radius:3px}
+.tag.c{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.tag.p{color:var(--alt-accent);background:color-mix(in srgb,var(--alt-accent) 12%,transparent)}
+.meta{font-size:10.5px;color:var(--text-faint);letter-spacing:.08em}
+.route{font-size:10.5px;color:var(--text-muted);letter-spacing:.08em;
+  border:1px solid var(--border);border-radius:3px;padding:1px 6px}
+.spacer{flex:1}
+
+.badge{display:inline-flex;align-items:center;gap:6px;
+  font-size:10.5px;font-weight:600;letter-spacing:.1em;
+  padding:3px 9px;border-radius:3px;border:1px solid}
+.badge i{font-style:normal;font-weight:700}
+.badge.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent);
+  background:color-mix(in srgb,var(--ok) 8%,transparent)}
+.badge.conf{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent);
+  background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.badge.hum{color:var(--human);border-color:color-mix(in srgb,var(--human) 40%,transparent);
+  background:color-mix(in srgb,var(--human) 8%,transparent)}
+.badge.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent);
+  background:color-mix(in srgb,var(--warn) 9%,transparent)}
+.badge.run{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 40%,transparent);
+  background:color-mix(in srgb,var(--accent) 7%,transparent);animation:pulse 1.6s ease-in-out infinite}
+
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:760px){.pair{grid-template-columns:1fr}}
+.lang-label{display:flex;align-items:center;gap:8px;
+  font-size:9.5px;letter-spacing:.18em;color:var(--text-faint);margin-bottom:5px}
+.lang-label .ln{color:var(--text-muted)}
+.orig p,.trans p{font-size:14.5px;line-height:1.55}
+.orig p{color:color-mix(in srgb,var(--text) 78%,var(--text-muted))}
+.trans{border-left:1px solid var(--border);padding-left:14px}
+@media (max-width:760px){.trans{border-left:none;padding-left:0}}
+
+.play{display:inline-flex;align-items:center;gap:5px;
+  font-size:9.5px;letter-spacing:.1em;color:var(--accent);
+  border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);
+  border-radius:3px;padding:2px 7px}
+.play:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.play.re{color:var(--alt-accent);border-color:color-mix(in srgb,var(--alt-accent) 35%,transparent)}
+.play.re:hover{background:color-mix(in srgb,var(--alt-accent) 12%,transparent)}
+
+/* ---- pipeline telemetry strip ---- */
+.pipe{display:flex;align-items:center;gap:7px;flex-wrap:wrap;
+  margin-top:11px;padding-top:8px;border-top:1px dashed var(--border);
+  font-size:10px;letter-spacing:.06em}
+.stage{color:var(--text-muted);padding:2px 7px;border-radius:3px;
+  background:color-mix(in srgb,var(--surface-2) 80%,transparent);
+  border:1px solid var(--border)}
+.stage b{font-weight:600}
+.stage.done b{color:var(--ok)}
+.stage.flag b{color:var(--warn)}
+.stage.fail b{color:var(--danger)}
+.stage.hum-st{color:var(--human);border-color:color-mix(in srgb,var(--human) 35%,transparent)}
+.stage.hum-st b{color:var(--human)}
+.stage.active{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);
+  box-shadow:0 0 10px color-mix(in srgb,var(--accent) 18%,transparent);
+  animation:pulse 1.4s ease-in-out infinite}
+.stage.queued{color:var(--text-faint);border-style:dashed}
+.arrow{color:var(--text-faint)}
+.scorebar{flex:1;min-width:70px;max-width:170px;height:4px;border-radius:2px;
+  background:var(--surface-2);overflow:hidden;margin-left:4px}
+.scorebar i{display:block;height:100%;border-radius:2px}
+.scorebar .b-ok{background:var(--ok)}
+.scorebar .b-conf{background:var(--accent)}
+.scorebar .b-hum{background:var(--human)}
+.scorebar .b-warn{background:var(--warn)}
+.scorebar .b-run{background:var(--accent);animation:grow 2.4s ease-in-out infinite}
+@keyframes grow{0%{width:8%}70%{width:52%}100%{width:8%}}
+.scoreval{font-weight:700;font-size:11px;color:var(--text)}
+
+/* ---- notes (confirmed / human-corrected) ---- */
+.note{margin-top:9px;font-size:11px;color:var(--text-muted);
+  border:1px solid var(--border);border-radius:5px;padding:7px 11px;
+  background:color-mix(in srgb,var(--surface-2) 60%,transparent)}
+.note.hum-n{border-color:color-mix(in srgb,var(--human) 30%,transparent);
+  background:color-mix(in srgb,var(--human) 5%,transparent)}
+.note.conf-n{border-color:color-mix(in srgb,var(--accent) 25%,transparent);
+  background:color-mix(in srgb,var(--accent) 4%,transparent)}
+.note .k{font-size:9.5px;letter-spacing:.16em;font-weight:700;margin-right:8px}
+.note.hum-n .k{color:var(--human)}
+.note.conf-n .k{color:var(--accent)}
+.strike{color:var(--danger);text-decoration:line-through;
+  text-decoration-color:color-mix(in srgb,var(--danger) 70%,transparent)}
+.fixed{color:var(--ok);font-weight:600}
+
+/* ---- gated exchange ---- */
+.msg.gated{border-color:color-mix(in srgb,var(--warn) 38%,var(--border));
+  border-left:3px solid var(--warn);
+  box-shadow:0 0 24px color-mix(in srgb,var(--warn) 7%,transparent)}
+.gate-card{margin-top:12px;border:1px solid color-mix(in srgb,var(--warn) 35%,var(--border));
+  border-radius:7px;overflow:hidden}
+.gate-head{display:flex;align-items:center;gap:10px;padding:8px 13px;
+  background:color-mix(in srgb,var(--warn) 9%,var(--surface));
+  border-bottom:1px solid color-mix(in srgb,var(--warn) 25%,var(--border));
+  font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--warn)}
+.gate-head .gd{width:8px;height:8px;border-radius:50%;background:var(--warn);
+  box-shadow:0 0 8px color-mix(in srgb,var(--warn) 70%,transparent);
+  animation:pulse 1.3s ease-in-out infinite}
+.gate-body{padding:12px 13px;display:flex;flex-direction:column;gap:12px}
+.gate-sec .gl{font-size:9.5px;letter-spacing:.18em;color:var(--text-faint);margin-bottom:5px;
+  display:flex;align-items:center;gap:8px}
+.withheld{position:relative;border:1px dashed color-mix(in srgb,var(--warn) 40%,transparent);
+  border-radius:5px;padding:9px 12px;
+  background:repeating-linear-gradient(45deg,
+    color-mix(in srgb,var(--warn) 4%,transparent) 0 7px,transparent 7px 14px)}
+.withheld p{color:var(--text-faint);font-size:14px;line-height:1.6}
+.sus{color:var(--danger);font-weight:600;
+  background:color-mix(in srgb,var(--danger) 13%,transparent);
+  border-bottom:1px dashed var(--danger);border-radius:2px;padding:0 3px}
+.locktag{position:absolute;top:-8px;right:10px;font-size:8.5px;letter-spacing:.16em;
+  color:var(--warn);background:var(--surface);padding:1px 7px;
+  border:1px solid color-mix(in srgb,var(--warn) 40%,transparent);border-radius:3px}
+.backtr{border-left:3px solid color-mix(in srgb,var(--accent) 50%,transparent);
+  background:color-mix(in srgb,var(--accent) 4%,transparent);
+  border-radius:0 5px 5px 0;padding:9px 12px}
+.backtr p{font-size:14px;line-height:1.6;color:var(--text)}
+.issues{display:flex;flex-direction:column;gap:5px}
+.issue{display:flex;gap:10px;align-items:baseline;font-size:11px;
+  padding:6px 10px;border-radius:4px;
+  background:color-mix(in srgb,var(--danger) 6%,transparent);
+  border:1px solid color-mix(in srgb,var(--danger) 22%,transparent)}
+.issue .sev{color:var(--danger);font-weight:700;letter-spacing:.08em;white-space:nowrap}
+.issue .typ{color:var(--warn);font-weight:600;white-space:nowrap}
+.issue .desc{color:var(--text-muted)}
+.gate-actions{display:flex;gap:9px;flex-wrap:wrap;padding:11px 13px;
+  border-top:1px solid color-mix(in srgb,var(--warn) 20%,var(--border));
+  background:color-mix(in srgb,var(--surface-2) 55%,transparent)}
+.gbtn{font-size:11px;font-weight:700;letter-spacing:.1em;
+  padding:8px 15px;border-radius:5px;border:1px solid var(--border-strong);
+  color:var(--text-muted)}
+.gbtn:hover{color:var(--text);border-color:var(--text-muted)}
+.gbtn.confirm{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 50%,transparent)}
+.gbtn.confirm:hover{background:color-mix(in srgb,var(--warn) 12%,transparent)}
+.gbtn.escalate{color:var(--bg);background:var(--human);border-color:var(--human);
+  box-shadow:0 0 16px color-mix(in srgb,var(--human) 30%,transparent)}
+.gbtn.escalate:hover{background:color-mix(in srgb,var(--human) 85%,var(--text))}
+
+/* ---- streaming message ---- */
+.trans p .partial{color:var(--text)}
+.caret{display:inline-block;width:8px;height:15px;vertical-align:-2px;margin-left:2px;
+  background:var(--accent);animation:blink .9s steps(1) infinite;
+  box-shadow:0 0 8px color-mix(in srgb,var(--accent) 60%,transparent)}
+@keyframes blink{50%{opacity:0}}
+.ghost{color:var(--text-faint);font-style:italic;font-size:12px}
+
+/* =============================== RAIL =============================== */
+.rail{grid-row:2/4;grid-column:2;overflow-y:auto;
+  border-left:1px solid var(--border);
+  background:color-mix(in srgb,var(--surface) 70%,var(--bg));
+  padding:16px 16px 22px;display:flex;flex-direction:column;gap:14px}
+.panel{border:1px solid var(--border);border-radius:7px;
+  background:color-mix(in srgb,var(--surface) 92%,var(--bg));padding:12px 13px}
+.panel h3{font-size:9.5px;letter-spacing:.2em;color:var(--text-muted);
+  font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.panel h3::after{content:"";flex:1;height:1px;background:var(--border)}
+.chainstep{display:flex;gap:10px;align-items:flex-start;padding:7px 0}
+.chainstep + .chainstep{border-top:1px dashed var(--border)}
+.cnum{font-size:10px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);
+  border-radius:3px;width:20px;height:20px;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;margin-top:1px}
+.cbody .cn{font-size:11px;font-weight:600;letter-spacing:.08em}
+.cbody .cm{font-size:10px;color:var(--text-faint);letter-spacing:.04em}
+.cright{margin-left:auto;text-align:right;font-size:10px;color:var(--ok);white-space:nowrap}
+.cright .lat{color:var(--text-faint);display:block}
+.thresh{margin-top:10px;padding-top:9px;border-top:1px solid var(--border);
+  display:flex;flex-direction:column;gap:4px;font-size:10px;letter-spacing:.05em}
+.thresh div{display:flex;align-items:center;gap:7px;color:var(--text-muted)}
+.sw{width:8px;height:8px;border-radius:2px;flex-shrink:0}
+.sw.g{background:var(--ok)}.sw.b{background:var(--accent)}.sw.y{background:var(--warn)}
+.kv{display:flex;justify-content:space-between;font-size:10.5px;padding:3.5px 0;letter-spacing:.05em}
+.kv .k{color:var(--text-faint)}
+.kv .v{color:var(--text)}
+.bars{display:flex;align-items:flex-end;gap:6px;height:64px;margin:6px 2px 4px}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:3px}
+.bar i{display:block;border-radius:2px 2px 0 0}
+.bar span{font-size:8.5px;color:var(--text-faint);text-align:center;letter-spacing:.04em}
+.bar .v-ok{background:color-mix(in srgb,var(--ok) 75%,transparent)}
+.bar .v-conf{background:color-mix(in srgb,var(--accent) 75%,transparent)}
+.bar .v-hum{background:color-mix(in srgb,var(--human) 75%,transparent)}
+.bar .v-warn{background:color-mix(in srgb,var(--warn) 80%,transparent)}
+.bar .v-run{background:color-mix(in srgb,var(--accent) 30%,transparent);
+  animation:pulse 1.6s ease-in-out infinite}
+.interp{display:flex;align-items:center;gap:10px}
+.avatar{width:34px;height:34px;border-radius:50%;flex-shrink:0;
+  display:flex;align-items:center;justify-content:center;
+  font-size:11px;font-weight:700;color:var(--human);
+  border:1px solid color-mix(in srgb,var(--human) 45%,transparent);
+  background:color-mix(in srgb,var(--human) 10%,transparent)}
+.interp .in{font-size:12px;font-weight:600}
+.interp .im{font-size:10px;color:var(--text-faint);letter-spacing:.05em}
+.standby{margin-left:auto;font-size:9px;letter-spacing:.12em;color:var(--human);
+  border:1px solid color-mix(in srgb,var(--human) 40%,transparent);
+  border-radius:3px;padding:3px 6px;white-space:nowrap}
+
+/* ============================= COMPOSER ============================= */
+.composer{grid-row:3;grid-column:1;border-top:1px solid var(--border);
+  background:color-mix(in srgb,var(--surface) 90%,var(--bg));
+  padding:12px 26px 14px}
+.composer-inner{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.ctl-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.seg{display:flex;border:1px solid var(--border-strong);border-radius:5px;overflow:hidden}
+.seg button{font-size:10.5px;font-weight:700;letter-spacing:.12em;
+  padding:6px 13px;color:var(--text-faint)}
+.seg button.on{color:var(--bg);background:var(--accent)}
+.seg.speaker button.on{box-shadow:0 0 14px color-mix(in srgb,var(--accent) 30%,transparent)}
+.seg.mode button.on{background:var(--surface-2);color:var(--accent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
+.ctl-label{font-size:9px;letter-spacing:.18em;color:var(--text-faint);margin-bottom:3px}
+.langs{display:flex;align-items:flex-end;gap:8px}
+.langsel{display:flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;
+  border:1px solid var(--border-strong);border-radius:5px;padding:6px 10px;
+  background:var(--surface-2);cursor:pointer}
+.langsel .code{font-size:9.5px;color:var(--accent);letter-spacing:.1em}
+.langsel.pat-l .code{color:var(--alt-accent)}
+.langsel .chev{color:var(--text-faint);font-size:9px}
+.swap{width:30px;height:30px;border-radius:50%;border:1px solid var(--border-strong);
+  color:var(--accent);font-size:13px;display:flex;align-items:center;justify-content:center;
+  align-self:center;margin-top:14px}
+.swap:hover{border-color:var(--accent);
+  box-shadow:0 0 10px color-mix(in srgb,var(--accent) 25%,transparent)}
+.mode-hint{font-size:9.5px;color:var(--text-faint);letter-spacing:.05em}
+
+.chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.chips .cl{font-size:9px;letter-spacing:.16em;color:var(--text-faint)}
+.chip{font-size:12px;color:var(--text-muted);
+  border:1px solid var(--border-strong);border-radius:99px;padding:5px 13px;
+  background:color-mix(in srgb,var(--surface-2) 75%,transparent)}
+.chip:hover{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,transparent);
+  background:color-mix(in srgb,var(--accent) 8%,transparent)}
+
+.input-row{display:flex;align-items:center;gap:10px}
+.mic{width:42px;height:42px;border-radius:50%;flex-shrink:0;
+  border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);
+  color:var(--accent);display:flex;align-items:center;justify-content:center;
+  background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.mic:hover{box-shadow:0 0 16px color-mix(in srgb,var(--accent) 35%,transparent)}
+.mic svg{width:17px;height:17px}
+.field{flex:1;display:flex;align-items:center;gap:10px;
+  border:1px solid var(--border-strong);border-radius:7px;
+  background:var(--surface-2);padding:10px 14px}
+.field input{flex:1;background:none;border:none;outline:none;color:var(--text);
+  font:inherit;font-size:13.5px}
+.field input::placeholder{color:var(--text-faint)}
+.field .fk{font-size:9px;color:var(--text-faint);letter-spacing:.1em;
+  border:1px solid var(--border);border-radius:3px;padding:2px 5px;white-space:nowrap}
+.send{height:42px;padding:0 20px;border-radius:7px;font-size:11px;font-weight:700;
+  letter-spacing:.14em;color:var(--bg);background:var(--accent);
+  box-shadow:0 0 18px color-mix(in srgb,var(--accent) 28%,transparent)}
+.send:hover{background:color-mix(in srgb,var(--accent) 85%,var(--text))}
+
+/* scrollbars */
+::-webkit-scrollbar{width:9px;height:9px}
+::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:5px;
+  border:2px solid var(--bg)}
+::-webkit-scrollbar-track{background:none}
+</style>
+
+<div class="app">
+
+  <!-- ═══════════════ HEADER ═══════════════ -->
+  <header>
+    <div class="brand">
+      <span class="name">CONTEXTA<em>·</em>HEALTH</span>
+      <span class="sub mono">INTERPRETER CONSOLE</span>
+    </div>
+    <div class="head-sep"></div>
+    <span class="readout mono">SESSION <b>CTX-0717-4F2A</b></span>
+    <span class="readout mono">PAIR <b>EN ⇄ FR</b></span>
+    <div class="head-right">
+      <span class="readout mono">E2E LATENCY <b>2.1s</b></span>
+      <span class="status mono"><span class="dot"></span>CHAIN ONLINE · 3/3</span>
+      <span class="enc mono">ENCRYPTED</span>
+      <span class="readout mono"><b>09:50:12</b></span>
+    </div>
+  </header>
+
+  <!-- ═══════════════ CONVERSATION FEED ═══════════════ -->
+  <main class="feed">
+    <div class="feed-inner">
+
+      <div class="daybreak mono">CONSULTATION STARTED 09:37:41 · EXAM 3 · CARDIOLOGY</div>
+
+      <!-- M01 · clinician · auto-verified 98 -->
+      <article class="msg clin">
+        <div class="msg-head">
+          <span class="tag c">CLINICIAN</span>
+          <span class="meta mono">MSG-01 · 09:38:02</span>
+          <span class="route mono">EN → FR</span>
+          <span class="spacer"></span>
+          <span class="badge ok mono"><i>●</i> AUTO-VERIFIED · 98</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">ENGLISH</span></div>
+            <p>Good morning. I'm Dr. Okafor. What brings you in today?</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DELIVERED · <span class="ln">FRANÇAIS</span>
+              <button class="play mono">▶ PLAY FR · 0:04</button></div>
+            <p>Bonjour. Je suis le Dr Okafor. Qu'est-ce qui vous amène aujourd'hui&nbsp;?</p>
+          </div>
+        </div>
+        <div class="pipe mono">
+          <span class="stage done">TRANSLATE <b>✓ 0.6s</b></span><span class="arrow">→</span>
+          <span class="stage done">BACK-TRANSLATE <b>✓ 0.8s</b></span><span class="arrow">→</span>
+          <span class="stage done">JUDGE <b>✓ 0.4s</b></span>
+          <span class="scorebar"><i class="b-ok" style="width:98%"></i></span>
+          <span class="scoreval">98</span>
+        </div>
+      </article>
+
+      <!-- M02 · patient · auto-verified 96 · dictated, replay -->
+      <article class="msg pat">
+        <div class="msg-head">
+          <span class="tag p">PATIENT</span>
+          <span class="meta mono">MSG-02 · 09:38:47 · DICTATED</span>
+          <span class="route mono">FR → EN</span>
+          <span class="spacer"></span>
+          <span class="badge ok mono"><i>●</i> AUTO-VERIFIED · 96</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">FRANÇAIS</span>
+              <button class="play re mono">↺ REPLAY DICTATION · 0:07</button></div>
+            <p>J'ai une douleur dans la poitrine depuis hier soir, surtout quand je respire profondément.</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DELIVERED · <span class="ln">ENGLISH</span>
+              <button class="play mono">▶ PLAY EN · 0:06</button></div>
+            <p>I've had chest pain since last night, especially when I breathe in deeply.</p>
+          </div>
+        </div>
+        <div class="pipe mono">
+          <span class="stage done">TRANSLATE <b>✓ 0.7s</b></span><span class="arrow">→</span>
+          <span class="stage done">BACK-TRANSLATE <b>✓ 0.9s</b></span><span class="arrow">→</span>
+          <span class="stage done">JUDGE <b>✓ 0.5s</b></span>
+          <span class="scorebar"><i class="b-ok" style="width:96%"></i></span>
+          <span class="scoreval">96</span>
+        </div>
+      </article>
+
+      <!-- M03 · clinician · confirmed by clinician (89) -->
+      <article class="msg clin">
+        <div class="msg-head">
+          <span class="tag c">CLINICIAN</span>
+          <span class="meta mono">MSG-03 · 09:40:15</span>
+          <span class="route mono">EN → FR</span>
+          <span class="spacer"></span>
+          <span class="badge conf mono"><i>✓</i> CLINICIAN-CONFIRMED · 89</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">ENGLISH</span></div>
+            <p>On a scale of one to ten, how bad is the pain? Does it spread to your arm or your jaw?</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DELIVERED · <span class="ln">FRANÇAIS</span>
+              <button class="play mono">▶ PLAY FR · 0:08</button></div>
+            <p>Sur une échelle de un à dix, quelle est l'intensité de la douleur&nbsp;? Est-ce qu'elle s'étend vers votre bras ou votre mâchoire&nbsp;?</p>
+          </div>
+        </div>
+        <div class="note conf-n">
+          <span class="k mono">⚑ CONFIRMED</span>
+          Score below auto-threshold — back-translation reviewed on screen and approved by Dr. Okafor · 09:40:31
+        </div>
+        <div class="pipe mono">
+          <span class="stage done">TRANSLATE <b>✓ 0.8s</b></span><span class="arrow">→</span>
+          <span class="stage done">BACK-TRANSLATE <b>✓ 1.0s</b></span><span class="arrow">→</span>
+          <span class="stage flag">JUDGE <b>⚑ 89</b></span><span class="arrow">→</span>
+          <span class="stage done">CLINICIAN <b>✓ APPROVED</b></span>
+          <span class="scorebar"><i class="b-conf" style="width:89%"></i></span>
+          <span class="scoreval">89</span>
+        </div>
+      </article>
+
+      <!-- M04 · patient · human-verified -->
+      <article class="msg pat">
+        <div class="msg-head">
+          <span class="tag p">PATIENT</span>
+          <span class="meta mono">MSG-04 · 09:44:26 · DICTATED</span>
+          <span class="route mono">FR → EN</span>
+          <span class="spacer"></span>
+          <span class="badge hum mono"><i>◆</i> HUMAN-VERIFIED · INT-2214</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">FRANÇAIS</span></div>
+            <p>C'est un sept. Ça serre, comme un poids. Je prends déjà une injection pour le sang — du Lovenox, je crois que c'est ça.</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DELIVERED · <span class="ln">ENGLISH</span>
+              <button class="play mono">▶ PLAY EN · 0:09</button></div>
+            <p>It's a seven. It feels tight, like a weight. I already take an injection for my blood — Lovenox, I think that's the name.</p>
+          </div>
+        </div>
+        <div class="note hum-n">
+          <span class="k mono">◆ HUMAN CORRECTION</span>
+          AI draft rendered the drug as <span class="strike mono">Lanoxin (digoxin)</span> →
+          <span class="fixed mono">Lovenox (enoxaparin)</span> — corrected by certified interpreter
+          M.&nbsp;Tremblay (INT-2214) · 09:45:58
+        </div>
+        <div class="pipe mono">
+          <span class="stage done">TRANSLATE <b>✓ 0.9s</b></span><span class="arrow">→</span>
+          <span class="stage done">BACK-TRANSLATE <b>✓ 1.1s</b></span><span class="arrow">→</span>
+          <span class="stage fail">JUDGE <b>✕ 81</b></span><span class="arrow">→</span>
+          <span class="stage hum-st">HUMAN INT-2214 <b>◆ CORRECTED</b></span>
+          <span class="scorebar"><i class="b-hum" style="width:100%"></i></span>
+          <span class="scoreval">✓</span>
+        </div>
+      </article>
+
+      <!-- M05 · patient · auto-verified 97 -->
+      <article class="msg pat">
+        <div class="msg-head">
+          <span class="tag p">PATIENT</span>
+          <span class="meta mono">MSG-05 · 09:47:03</span>
+          <span class="route mono">FR → EN</span>
+          <span class="spacer"></span>
+          <span class="badge ok mono"><i>●</i> AUTO-VERIFIED · 97</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">FRANÇAIS</span></div>
+            <p>Et qu'est-ce que je fais avec mes médicaments ce soir&nbsp;?</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DELIVERED · <span class="ln">ENGLISH</span>
+              <button class="play mono">▶ PLAY EN · 0:03</button></div>
+            <p>And what do I do about my medications tonight?</p>
+          </div>
+        </div>
+        <div class="pipe mono">
+          <span class="stage done">TRANSLATE <b>✓ 0.5s</b></span><span class="arrow">→</span>
+          <span class="stage done">BACK-TRANSLATE <b>✓ 0.7s</b></span><span class="arrow">→</span>
+          <span class="stage done">JUDGE <b>✓ 0.4s</b></span>
+          <span class="scorebar"><i class="b-ok" style="width:97%"></i></span>
+          <span class="scoreval">97</span>
+        </div>
+      </article>
+
+      <!-- M06 · clinician · GATED 72 -->
+      <article class="msg clin gated">
+        <div class="msg-head">
+          <span class="tag c">CLINICIAN</span>
+          <span class="meta mono">MSG-06 · 09:48:19</span>
+          <span class="route mono">EN → FR</span>
+          <span class="spacer"></span>
+          <span class="badge warn mono"><i>⛔</i> GATED · 72 — AWAITING DECISION</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">ENGLISH</span></div>
+            <p>Do not take your Lovenox injection tonight. Take half your usual dose of the beta-blocker only, and nothing else until we review your test results.</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DELIVERY · <span class="ln">HELD BY SAFETY GATE</span></div>
+            <p class="ghost">Translation withheld — confidence 72 is below the delivery gate (75). Review required below.</p>
+          </div>
+        </div>
+
+        <div class="gate-card">
+          <div class="gate-head mono"><span class="gd"></span>
+            SAFETY GATE — CONFIDENCE 72 / 100 · THRESHOLD 75 · 2 ISSUES DETECTED
+          </div>
+          <div class="gate-body">
+
+            <div class="gate-sec">
+              <div class="withheld">
+                <span class="locktag mono">WITHHELD — NOT DELIVERED TO PATIENT</span>
+                <div class="gl mono" style="margin-bottom:6px">DRAFT TRANSLATION · FRANÇAIS · SUSPECT SPANS FLAGGED</div>
+                <p><span class="sus">Prenez</span> votre injection de Lovenox ce soir. Prenez la moitié
+                de votre dose habituelle de <span class="sus">bêta-agoniste</span> seulement, et rien
+                d'autre avant l'examen de vos résultats.</p>
+              </div>
+            </div>
+
+            <div class="gate-sec">
+              <div class="gl mono">BACK-TRANSLATION — WHAT THE PATIENT WOULD ACTUALLY HEAR, IN ENGLISH</div>
+              <div class="backtr">
+                <p>"<span class="sus">Take</span> your Lovenox injection tonight. Take half of your usual
+                dose of the <span class="sus">beta-agonist</span> only, and nothing else until your
+                results are reviewed."</p>
+              </div>
+            </div>
+
+            <div class="gate-sec">
+              <div class="gl mono">JUDGE FINDINGS</div>
+              <div class="issues mono">
+                <div class="issue">
+                  <span class="sev">SEV-1</span>
+                  <span class="typ">semantic_distortion</span>
+                  <span class="desc">negation lost — source "Do not take" delivered as affirmative "Prenez" ("Take")</span>
+                </div>
+                <div class="issue">
+                  <span class="sev">SEV-2</span>
+                  <span class="typ">terminology_substitution</span>
+                  <span class="desc">"beta-blocker" (bêtabloquant) rendered as "bêta-agoniste" — opposite drug class</span>
+                </div>
+              </div>
+            </div>
+
+          </div>
+          <div class="gate-actions">
+            <button class="gbtn confirm mono">✓ CONFIRM &amp; DELIVER</button>
+            <button class="gbtn mono">✎ DISCARD &amp; RE-EDIT</button>
+            <button class="gbtn escalate mono">◆ ESCALATE TO HUMAN TRANSLATOR — INT-2214 ON STANDBY</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- M07 · clinician · streaming -->
+      <article class="msg clin">
+        <div class="msg-head">
+          <span class="tag c">CLINICIAN</span>
+          <span class="meta mono">MSG-07 · 09:49:55</span>
+          <span class="route mono">EN → FR</span>
+          <span class="spacer"></span>
+          <span class="badge run mono"><i>◌</i> VERIFYING…</span>
+        </div>
+        <div class="pair">
+          <div class="orig">
+            <div class="lang-label mono">SOURCE · <span class="ln">ENGLISH</span></div>
+            <p>Let me repeat that clearly: do not take the Lovenox tonight. The nurse will call you with instructions once the blood tests are back.</p>
+          </div>
+          <div class="trans">
+            <div class="lang-label mono">DRAFTING · <span class="ln">FRANÇAIS</span></div>
+            <p><span class="partial">Je répète clairement&nbsp;: ne prenez pas le Lovenox ce soir.
+            L'infirmière vous appellera</span><span class="caret"></span></p>
+            <p class="ghost" style="margin-top:5px">Held until verification completes — nothing is spoken or shown to the patient yet.</p>
+          </div>
+        </div>
+        <div class="pipe mono">
+          <span class="stage done">TRANSLATE <b>✓ 0.7s</b></span><span class="arrow">→</span>
+          <span class="stage active">BACK-TRANSLATE <b>● 0.4s…</b></span><span class="arrow">→</span>
+          <span class="stage queued">JUDGE <b>○ QUEUED</b></span>
+          <span class="scorebar"><i class="b-run"></i></span>
+          <span class="scoreval" style="color:var(--text-faint)">--</span>
+        </div>
+      </article>
+
+    </div>
+  </main>
+
+  <!-- ═══════════════ TELEMETRY RAIL ═══════════════ -->
+  <aside class="rail">
+
+    <div class="panel">
+      <h3 class="mono">VERIFICATION CHAIN</h3>
+      <div class="chainstep">
+        <span class="cnum mono">1</span>
+        <div class="cbody"><div class="cn">TRANSLATE</div>
+          <div class="cm mono">ctx-translate-4</div></div>
+        <div class="cright mono">● ONLINE<span class="lat">avg 0.7s</span></div>
+      </div>
+      <div class="chainstep">
+        <span class="cnum mono">2</span>
+        <div class="cbody"><div class="cn">BACK-TRANSLATE</div>
+          <div class="cm mono">ctx-bt-4 · blind, no source access</div></div>
+        <div class="cright mono">● ONLINE<span class="lat">avg 0.9s</span></div>
+      </div>
+      <div class="chainstep">
+        <span class="cnum mono">3</span>
+        <div class="cbody"><div class="cn">JUDGE</div>
+          <div class="cm mono">ctx-judge-2 · scores 0–100</div></div>
+        <div class="cright mono">● ONLINE<span class="lat">avg 0.5s</span></div>
+      </div>
+      <div class="thresh mono">
+        <div><span class="sw g"></span>AUTO-DELIVER &nbsp;score ≥ 92</div>
+        <div><span class="sw b"></span>CLINICIAN CONFIRM &nbsp;75–91</div>
+        <div><span class="sw y"></span>GATE + REVIEW &nbsp;&lt; 75</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3 class="mono">SESSION</h3>
+      <div class="kv mono"><span class="k">SESSION ID</span><span class="v">CTX-0717-4F2A</span></div>
+      <div class="kv mono"><span class="k">LOCATION</span><span class="v">EXAM 3 · CARDIOLOGY</span></div>
+      <div class="kv mono"><span class="k">STARTED</span><span class="v">09:37:41</span></div>
+      <div class="kv mono"><span class="k">ELAPSED</span><span class="v">00:12:31</span></div>
+      <div class="kv mono"><span class="k">PAIR</span><span class="v">EN ⇄ FR</span></div>
+      <div class="kv mono"><span class="k">MODE</span><span class="v">REFINED</span></div>
+      <div class="kv mono"><span class="k">AUDIO OUT</span><span class="v">FR VOICE · CÉLINE</span></div>
+    </div>
+
+    <div class="panel">
+      <h3 class="mono">CONFIDENCE LOG</h3>
+      <div class="bars">
+        <div class="bar"><i class="v-ok" style="height:98%"></i><span class="mono">01</span></div>
+        <div class="bar"><i class="v-ok" style="height:96%"></i><span class="mono">02</span></div>
+        <div class="bar"><i class="v-conf" style="height:89%"></i><span class="mono">03</span></div>
+        <div class="bar"><i class="v-hum" style="height:81%"></i><span class="mono">04</span></div>
+        <div class="bar"><i class="v-ok" style="height:97%"></i><span class="mono">05</span></div>
+        <div class="bar"><i class="v-warn" style="height:72%"></i><span class="mono">06</span></div>
+        <div class="bar"><i class="v-run" style="height:40%"></i><span class="mono">07</span></div>
+      </div>
+      <div class="kv mono"><span class="k">AUTO-DELIVERED</span><span class="v">3</span></div>
+      <div class="kv mono"><span class="k">CLINICIAN-CONFIRMED</span><span class="v">1</span></div>
+      <div class="kv mono"><span class="k">HUMAN-VERIFIED</span><span class="v">1</span></div>
+      <div class="kv mono"><span class="k">GATED · PENDING</span><span class="v" style="color:var(--warn)">1</span></div>
+      <div class="kv mono"><span class="k">IN FLIGHT</span><span class="v" style="color:var(--accent)">1</span></div>
+    </div>
+
+    <div class="panel">
+      <h3 class="mono">HUMAN INTERPRETER</h3>
+      <div class="interp">
+        <span class="avatar mono">MT</span>
+        <div>
+          <div class="in">M. Tremblay</div>
+          <div class="im mono">INT-2214 · FR ⇄ EN CERTIFIED</div>
+        </div>
+        <span class="standby mono">● ON STANDBY</span>
+      </div>
+      <div class="kv mono" style="margin-top:9px"><span class="k">MEDIAN PICKUP</span><span class="v">00:41</span></div>
+      <div class="kv mono"><span class="k">CORRECTIONS THIS SESSION</span><span class="v">1</span></div>
+    </div>
+
+  </aside>
+
+  <!-- ═══════════════ COMPOSER ═══════════════ -->
+  <footer class="composer">
+    <div class="composer-inner">
+
+      <div class="ctl-row">
+        <div>
+          <div class="ctl-label mono">ACTIVE SPEAKER</div>
+          <div class="seg speaker">
+            <button class="on mono">CLINICIAN</button>
+            <button class="mono">PATIENT</button>
+          </div>
+        </div>
+        <div class="langs">
+          <div>
+            <div class="ctl-label mono">CLINICIAN SPEAKS</div>
+            <button class="langsel"><span class="code mono">EN</span> English <span class="chev">▼</span></button>
+          </div>
+          <button class="swap" title="Swap languages">⇄</button>
+          <div>
+            <div class="ctl-label mono">PATIENT SPEAKS</div>
+            <button class="langsel pat-l"><span class="code mono">FR</span> Français <span class="chev">▼</span></button>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <div>
+          <div class="ctl-label mono">TRANSLATION MODE</div>
+          <div style="display:flex;align-items:center;gap:9px">
+            <div class="seg mode">
+              <button class="on mono">REFINED</button>
+              <button class="mono">DIRECT</button>
+            </div>
+            <span class="mode-hint mono">natural phrasing · verified</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="chips">
+        <span class="cl mono">SUGGESTED · CLINICIAN · EN</span>
+        <button class="chip">Where exactly is the pain right now?</button>
+        <button class="chip">Any nausea, sweating, or dizziness?</button>
+        <button class="chip">I'm ordering an ECG and blood tests now.</button>
+        <button class="chip">Do you have any drug allergies?</button>
+      </div>
+
+      <div class="input-row">
+        <button class="mic" title="Dictate">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <rect x="9" y="3" width="6" height="11" rx="3"/>
+            <path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>
+          </svg>
+        </button>
+        <div class="field">
+          <input placeholder="Type as CLINICIAN in English — verified before delivery in Français…">
+          <span class="fk mono">⏎ SEND</span>
+        </div>
+        <button class="send mono">TRANSLATE ▸</button>
+      </div>
+
+    </div>
+  </footer>
+
+</div>

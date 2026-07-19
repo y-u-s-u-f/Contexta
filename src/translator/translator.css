@@ -1,0 +1,68 @@
+/* Translator-dashboard styles. Layout uses the same Tailwind utilities as the
+   rest of the app; this file adds only what utilities can't express — suspect-
+   span marks, the reason legend dots, and the score pill — all driven by the
+   shared design tokens from src/index.css (--score-*, --color-*), which flip
+   automatically under .dark. */
+
+/* --- Suspect-span highlight marks ------------------------------------- */
+.t-mark {
+  --t-mark-color: var(--score-mid);
+  border-radius: 5px;
+  padding: 0.5px 3px;
+  margin: -0.5px -1px;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--t-mark-color) 16%, transparent);
+  box-shadow: inset 0 -1.5px 0 0 var(--t-mark-color);
+  transition: background 0.15s;
+}
+.t-mark:hover {
+  background: color-mix(in srgb, var(--t-mark-color) 28%, transparent);
+}
+.t-mark-pharmacy { --t-mark-color: var(--score-low); }
+.t-mark-anchor   { --t-mark-color: var(--score-mid); }
+.t-mark-judge    { --t-mark-color: var(--color-patient); }
+
+/* An applied edit turns the mark green so reviewed spans read as "handled". */
+.t-mark-edited {
+  --t-mark-color: var(--score-high);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--score-high) 55%, transparent);
+}
+
+/* Whole highlight view goes inert once the textarea was edited directly. */
+.t-marks-inert .t-mark {
+  cursor: default;
+  background: color-mix(in srgb, var(--t-mark-color) 8%, transparent);
+}
+
+/* --- Legend dots -------------------------------------------------------- */
+.t-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+}
+.t-dot-pharmacy { background: var(--score-low); }
+.t-dot-anchor   { background: var(--score-mid); }
+.t-dot-judge    { background: var(--color-patient); }
+
+/* --- Judge-score pill ---------------------------------------------------- */
+.t-score {
+  --t-score-color: var(--score-low);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--t-score-color);
+  background: color-mix(in srgb, var(--t-score-color) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t-score-color) 35%, transparent);
+}
+.t-score-high { --t-score-color: var(--score-high); }
+.t-score-mid  { --t-score-color: var(--score-mid); }
+.t-score-low  { --t-score-color: var(--score-low); }

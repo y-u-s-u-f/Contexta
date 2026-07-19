@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contexta Health — Live Interpreter</title>
+<style>
+/* ════════════════════════════════════════════════════════════════════
+   THEME — every color in this file lives here. Edit ONLY this block
+   to re-skin the whole mockup. All tints elsewhere are derived with
+   color-mix() or opacity from these variables.
+   ════════════════════════════════════════════════════════════════════ */
+:root{
+  --bg:             #f5efe5;   /* warm paper backdrop            */
+  --surface:        #fffdf8;   /* cards, composer, header        */
+  --surface-sunken: #efe6d7;   /* wells, read-back panel         */
+  --text:           #40372c;   /* warm near-black ink            */
+  --text-muted:     #8b7d6d;   /* secondary text                 */
+  --border:         #e4d9c7;   /* hairlines                      */
+  --accent:         #c96f4a;   /* terracotta — primary actions   */
+  --accent-ink:     #fff8f1;   /* text set on accent surfaces    */
+  --ok:             #61885f;   /* sage — verified                */
+  --warn:           #a97f2c;   /* honey — held for review        */
+  --danger:         #a84b35;   /* brick — escalation             */
+  --clinician:      #557381;   /* dusty teal — clinician voice   */
+  --patient:        #99664a;   /* chestnut — patient voice       */
+  --highlight:      #eed79d;   /* suspect-phrase wash            */
+  --shadow-tint:    #6f5a41;   /* base tint for all shadows      */
+  /* composite shadows (colors above, mixed here so nothing leaks out) */
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--shadow-tint) 9%, transparent),
+               0 3px 10px color-mix(in srgb, var(--shadow-tint) 6%, transparent);
+  --shadow-lg: 0 2px 4px color-mix(in srgb, var(--shadow-tint) 7%, transparent),
+               0 16px 40px color-mix(in srgb, var(--shadow-tint) 12%, transparent);
+}
+
+/* ── base ─────────────────────────────────────────────────────────── */
+*{ box-sizing:border-box; margin:0; padding:0; }
+html{ scroll-behavior:smooth; }
+body{
+  background:
+    radial-gradient(1200px 500px at 50% -12%, color-mix(in srgb, var(--accent) 6%, var(--bg)), var(--bg) 70%);
+  color:var(--text);
+  font: 15.5px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+  min-height:100vh;
+  display:flex; flex-direction:column;
+}
+.serif{ font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Times New Roman",serif; }
+button{ font:inherit; color:inherit; background:none; border:none; cursor:pointer; }
+svg{ display:block; }
+
+/* ── header ───────────────────────────────────────────────────────── */
+header{
+  position:sticky; top:0; z-index:20;
+  background:color-mix(in srgb, var(--surface) 88%, var(--bg));
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--border);
+  padding:14px 32px;
+  display:flex; align-items:center; gap:16px;
+}
+.logo-mark{
+  width:38px; height:38px; border-radius:12px;
+  background:linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, var(--patient)));
+  color:var(--accent-ink);
+  display:grid; place-items:center;
+  font-family:"Iowan Old Style",Palatino,Georgia,serif;
+  font-size:21px; font-weight:700;
+  box-shadow:var(--shadow-sm);
+}
+.brand h1{ font-size:19px; font-weight:600; letter-spacing:.01em; }
+.brand p{ font-size:12.5px; color:var(--text-muted); margin-top:1px; }
+.header-spacer{ flex:1; }
+.session-chip{
+  font-size:12.5px; color:var(--text-muted);
+  background:color-mix(in srgb, var(--surface-sunken) 70%, var(--surface));
+  border:1px solid var(--border);
+  padding:6px 14px; border-radius:999px;
+  display:flex; align-items:center; gap:8px;
+}
+.session-chip b{ color:var(--text); font-weight:600; }
+.status-pill{
+  display:flex; align-items:center; gap:8px;
+  font-size:12.5px; font-weight:600;
+  color:color-mix(in srgb, var(--ok) 80%, var(--text));
+  background:color-mix(in srgb, var(--ok) 10%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--ok) 26%, var(--border));
+  padding:6px 14px; border-radius:999px;
+}
+.status-dot{ position:relative; width:8px; height:8px; }
+.status-dot::before{
+  content:""; position:absolute; inset:0; border-radius:50%;
+  background:var(--ok);
+}
+.status-dot::after{
+  content:""; position:absolute; inset:-3px; border-radius:50%;
+  background:var(--ok); opacity:.35;
+  animation:breathe 2.6s ease-in-out infinite;
+}
+@keyframes breathe{
+  0%,100%{ transform:scale(.6); opacity:.35; }
+  50%{ transform:scale(1.25); opacity:0; }
+}
+
+/* ── conversation ─────────────────────────────────────────────────── */
+main{
+  flex:1; width:100%;
+  max-width:920px; margin:0 auto;
+  padding:28px 24px 16px;
+  display:flex; flex-direction:column; gap:22px;
+}
+.session-divider{
+  align-self:center;
+  font-size:12.5px; color:var(--text-muted);
+  display:flex; align-items:center; gap:12px;
+  width:100%;
+}
+.session-divider::before,.session-divider::after{
+  content:""; flex:1; height:1px; background:var(--border);
+}
+
+.msg{ display:flex; gap:12px; max-width:88%; }
+.msg.patient{ align-self:flex-end; flex-direction:row-reverse; }
+.avatar{
+  flex:none; width:40px; height:40px; border-radius:50%;
+  display:grid; place-items:center;
+  font-size:13px; font-weight:700; letter-spacing:.02em;
+  color:var(--accent-ink);
+  margin-top:22px;
+  box-shadow:var(--shadow-sm);
+}
+.msg.clinician .avatar{ background:linear-gradient(150deg, color-mix(in srgb, var(--clinician) 86%, var(--surface)), var(--clinician)); }
+.msg.patient   .avatar{ background:linear-gradient(150deg, color-mix(in srgb, var(--patient) 86%, var(--surface)), var(--patient)); }
+
+.bubble{
+  flex:1; min-width:0;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:22px;
+  box-shadow:var(--shadow-sm);
+  padding:16px 20px 14px;
+  position:relative;
+}
+.msg.clinician .bubble{ border-top-left-radius:8px; }
+.msg.patient   .bubble{ border-top-right-radius:8px; background:color-mix(in srgb, var(--patient) 4%, var(--surface)); }
+
+.msg-head{
+  display:flex; align-items:baseline; gap:10px; margin-bottom:10px;
+}
+.speaker{ font-size:13px; font-weight:700; letter-spacing:.02em; }
+.msg.clinician .speaker{ color:color-mix(in srgb, var(--clinician) 85%, var(--text)); }
+.msg.patient   .speaker{ color:color-mix(in srgb, var(--patient) 85%, var(--text)); }
+.role{ font-size:12px; color:var(--text-muted); font-weight:500; }
+.time{ margin-left:auto; font-size:11.5px; color:color-mix(in srgb, var(--text-muted) 70%, var(--border)); }
+
+.line{ display:flex; align-items:flex-start; gap:10px; }
+.line + .line{ margin-top:10px; padding-top:10px; border-top:1px dashed color-mix(in srgb, var(--border) 75%, var(--surface)); }
+.lang-tag{
+  flex:none; margin-top:2px;
+  font-size:10.5px; font-weight:800; letter-spacing:.08em;
+  color:var(--text-muted);
+  background:color-mix(in srgb, var(--surface-sunken) 80%, var(--surface));
+  border:1px solid var(--border);
+  border-radius:6px; padding:2px 6px;
+}
+.line.original p{ color:color-mix(in srgb, var(--text) 72%, var(--text-muted)); font-size:14.5px; }
+.line.translated p{
+  font-size:16.5px; line-height:1.5;
+  font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+}
+.line p{ flex:1; min-width:0; }
+
+.play{
+  flex:none; width:28px; height:28px; border-radius:50%;
+  display:grid; place-items:center;
+  color:var(--text-muted);
+  background:color-mix(in srgb, var(--surface-sunken) 55%, var(--surface));
+  border:1px solid var(--border);
+  transition:all .15s ease;
+  margin-top:1px;
+}
+.play:hover{ color:var(--accent-ink); background:var(--accent); border-color:var(--accent); }
+.play svg{ width:11px; height:11px; margin-left:1px; }
+
+.msg-foot{
+  margin-top:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+}
+.badge{
+  display:inline-flex; align-items:center; gap:7px;
+  font-size:12px; font-weight:700; letter-spacing:.01em;
+  border-radius:999px; padding:4px 12px 4px 9px;
+}
+.badge svg{ width:13px; height:13px; }
+.badge.ok{
+  color:color-mix(in srgb, var(--ok) 78%, var(--text));
+  background:color-mix(in srgb, var(--ok) 11%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--ok) 28%, var(--border));
+}
+.badge.human{
+  color:color-mix(in srgb, var(--clinician) 80%, var(--text));
+  background:color-mix(in srgb, var(--clinician) 10%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--clinician) 28%, var(--border));
+}
+.badge .score{
+  font-weight:800;
+  background:color-mix(in srgb, var(--surface) 60%, transparent);
+  border-radius:999px; padding:0 6px;
+}
+.foot-note{
+  font-size:12px; color:var(--text-muted);
+  display:inline-flex; align-items:center; gap:6px;
+}
+.foot-note svg{ width:12px; height:12px; }
+.replay-chip{
+  display:inline-flex; align-items:center; gap:6px;
+  font-size:12px; font-weight:600; color:var(--text-muted);
+  border:1px solid var(--border); border-radius:999px;
+  padding:3px 11px;
+  background:var(--surface);
+  transition:all .15s ease;
+}
+.replay-chip:hover{ color:var(--accent); border-color:color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.replay-chip svg{ width:12px; height:12px; }
+.correction{
+  font-size:12.5px; color:var(--text-muted);
+  background:color-mix(in srgb, var(--clinician) 6%, var(--surface));
+  border-left:3px solid color-mix(in srgb, var(--clinician) 45%, var(--border));
+  border-radius:0 10px 10px 0;
+  padding:7px 12px; margin-top:10px;
+}
+.correction b{ color:var(--text); font-weight:600; }
+.correction s{ opacity:.6; }
+
+/* ── gated exchange ───────────────────────────────────────────────── */
+.gate{
+  border:1.5px solid color-mix(in srgb, var(--warn) 42%, var(--border));
+  background:color-mix(in srgb, var(--warn) 5%, var(--surface));
+  border-radius:18px;
+  margin-top:12px;
+  overflow:hidden;
+  animation:gate-settle .5s ease;
+}
+@keyframes gate-settle{ from{ transform:translateY(4px); opacity:.6; } to{ transform:none; opacity:1; } }
+.gate-head{
+  display:flex; align-items:center; gap:10px;
+  padding:12px 18px;
+  background:color-mix(in srgb, var(--warn) 10%, var(--surface));
+  border-bottom:1px solid color-mix(in srgb, var(--warn) 24%, var(--border));
+}
+.gate-head svg{ width:18px; height:18px; color:var(--warn); flex:none; }
+.gate-title{ font-size:14px; font-weight:700; color:color-mix(in srgb, var(--warn) 72%, var(--text)); }
+.gate-sub{ font-size:12px; color:var(--text-muted); }
+.gate-score{
+  margin-left:auto; flex:none;
+  font-size:12.5px; font-weight:800;
+  color:color-mix(in srgb, var(--warn) 80%, var(--text));
+  background:var(--surface);
+  border:1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
+  border-radius:999px; padding:4px 12px;
+  display:flex; align-items:center; gap:7px;
+}
+.gate-score .meter{
+  width:44px; height:5px; border-radius:99px;
+  background:color-mix(in srgb, var(--warn) 18%, var(--surface-sunken));
+  overflow:hidden;
+}
+.gate-score .meter i{
+  display:block; width:72%; height:100%; border-radius:99px;
+  background:var(--warn);
+}
+.gate-body{ padding:16px 18px 18px; display:flex; flex-direction:column; gap:16px; }
+.gate-label{
+  font-size:11px; font-weight:800; letter-spacing:.09em; text-transform:uppercase;
+  color:var(--text-muted); margin-bottom:7px;
+  display:flex; align-items:center; gap:7px;
+}
+.gate-label svg{ width:13px; height:13px; }
+.draft{
+  font-size:16px; line-height:1.6;
+  font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  background:var(--surface);
+  border:1px dashed color-mix(in srgb, var(--warn) 35%, var(--border));
+  border-radius:12px;
+  padding:12px 16px;
+}
+mark{
+  background:var(--highlight);
+  color:color-mix(in srgb, var(--warn) 62%, var(--text));
+  border-radius:5px; padding:1px 4px;
+  border-bottom:2px solid var(--warn);
+  font-style:normal;
+}
+.withheld-note{
+  font-size:12px; color:var(--text-muted);
+  display:flex; align-items:center; gap:6px; margin-top:7px;
+}
+.withheld-note svg{ width:12px; height:12px; }
+.backtrans{
+  background:var(--surface-sunken);
+  border-radius:12px; padding:12px 16px;
+  font-size:14.5px; font-style:italic;
+  color:color-mix(in srgb, var(--text) 84%, var(--text-muted));
+}
+.backtrans b{ font-style:normal; font-weight:700; color:var(--danger); }
+.issues{ list-style:none; display:flex; flex-direction:column; gap:8px; }
+.issues li{
+  display:flex; align-items:baseline; gap:10px;
+  font-size:13.5px;
+}
+.issue-type{
+  flex:none;
+  font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  font-size:11px; font-weight:600;
+  color:color-mix(in srgb, var(--danger) 82%, var(--text));
+  background:color-mix(in srgb, var(--danger) 9%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--danger) 25%, var(--border));
+  border-radius:6px; padding:2px 8px;
+}
+.gate-actions{
+  display:flex; gap:10px; flex-wrap:wrap;
+  padding-top:14px;
+  border-top:1px solid color-mix(in srgb, var(--warn) 18%, var(--border));
+}
+.btn{
+  display:inline-flex; align-items:center; gap:8px;
+  font-size:13.5px; font-weight:700;
+  border-radius:12px; padding:9px 18px;
+  transition:transform .12s ease, box-shadow .12s ease;
+}
+.btn:hover{ transform:translateY(-1px); box-shadow:var(--shadow-sm); }
+.btn svg{ width:14px; height:14px; }
+.btn.primary{
+  background:var(--accent); color:var(--accent-ink);
+  box-shadow:var(--shadow-sm);
+}
+.btn.secondary{
+  background:var(--surface); color:var(--text);
+  border:1px solid var(--border);
+}
+.btn.escalate{
+  background:color-mix(in srgb, var(--danger) 8%, var(--surface));
+  color:color-mix(in srgb, var(--danger) 85%, var(--text));
+  border:1px solid color-mix(in srgb, var(--danger) 32%, var(--border));
+}
+
+/* ── streaming message ────────────────────────────────────────────── */
+.streaming-text{ color:color-mix(in srgb, var(--text) 78%, var(--text-muted)); }
+.caret{
+  display:inline-block; width:2px; height:1.05em;
+  background:var(--accent);
+  vertical-align:text-bottom; margin-left:2px;
+  animation:blink 1s steps(1) infinite;
+}
+@keyframes blink{ 50%{ opacity:0; } }
+.stages{
+  margin-top:12px;
+  display:flex; align-items:center; gap:0;
+  font-size:12px; font-weight:600;
+}
+.stage{ display:flex; align-items:center; gap:7px; color:var(--text-muted); }
+.stage-link{
+  width:34px; height:1px; margin:0 10px;
+  background:var(--border);
+}
+.stage .dot{
+  width:18px; height:18px; border-radius:50%;
+  display:grid; place-items:center; flex:none;
+}
+.stage.done{ color:color-mix(in srgb, var(--ok) 75%, var(--text)); }
+.stage.done .dot{ background:color-mix(in srgb, var(--ok) 14%, var(--surface)); border:1px solid color-mix(in srgb, var(--ok) 40%, var(--border)); color:var(--ok); }
+.stage.done .dot svg{ width:9px; height:9px; }
+.stage.active{ color:color-mix(in srgb, var(--accent) 80%, var(--text)); }
+.stage.active .dot{ position:relative; }
+.stage.active .dot::before{
+  content:""; width:8px; height:8px; border-radius:50%;
+  background:var(--accent);
+}
+.stage.active .dot::after{
+  content:""; position:absolute; inset:0; border-radius:50%;
+  border:1.5px solid var(--accent);
+  animation:breathe 1.4s ease-in-out infinite;
+}
+.stage.pending .dot::before{
+  content:""; width:7px; height:7px; border-radius:50%;
+  background:var(--border);
+}
+.stage.pending .dot{ border:1px dashed var(--border); }
+
+/* ── suggestions + composer ───────────────────────────────────────── */
+.dock{
+  position:sticky; bottom:0; z-index:20;
+  background:linear-gradient(to top, var(--bg) 62%, color-mix(in srgb, var(--bg) 60%, transparent));
+  padding:6px 24px 20px;
+}
+.dock-inner{ max-width:920px; margin:0 auto; }
+.chips-label{
+  font-size:11.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--text-muted); margin:0 6px 8px;
+  display:flex; align-items:center; gap:7px;
+}
+.chips-label svg{ width:13px; height:13px; color:var(--accent); }
+.chips{ display:flex; gap:9px; flex-wrap:wrap; margin-bottom:14px; }
+.chip{
+  font-size:13.5px; font-weight:600;
+  color:color-mix(in srgb, var(--accent) 70%, var(--text));
+  background:color-mix(in srgb, var(--accent) 7%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--accent) 26%, var(--border));
+  border-radius:999px; padding:7px 16px;
+  transition:all .15s ease;
+}
+.chip:hover{ background:var(--accent); color:var(--accent-ink); transform:translateY(-1px); box-shadow:var(--shadow-sm); }
+
+.composer{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:24px;
+  box-shadow:var(--shadow-lg);
+  padding:14px 16px 12px;
+}
+.composer-controls{
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  padding:0 4px 12px;
+  border-bottom:1px solid color-mix(in srgb, var(--border) 70%, var(--surface));
+  margin-bottom:12px;
+}
+.seg{
+  display:flex; background:var(--surface-sunken);
+  border-radius:999px; padding:3px;
+  border:1px solid var(--border);
+}
+.seg button{
+  font-size:12.5px; font-weight:700;
+  border-radius:999px; padding:5px 14px;
+  color:var(--text-muted);
+  display:flex; align-items:center; gap:7px;
+  transition:all .15s ease;
+}
+.seg button .pid{ width:8px; height:8px; border-radius:50%; }
+.seg button .pid.c{ background:var(--clinician); }
+.seg button .pid.p{ background:var(--patient); }
+.seg button.on{
+  background:var(--surface); color:var(--text);
+  box-shadow:var(--shadow-sm);
+}
+.seg-caption{ font-size:11px; color:var(--text-muted); margin-top:3px; text-align:center; }
+.lang-pair{
+  display:flex; align-items:center; gap:8px;
+  margin-left:auto;
+}
+.lang-select{
+  display:flex; align-items:center; gap:8px;
+  font-size:13px; font-weight:600;
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:12px; padding:6px 12px;
+  transition:border-color .15s ease;
+}
+.lang-select:hover{ border-color:color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.lang-select .who{ font-size:10.5px; font-weight:800; letter-spacing:.06em; color:var(--text-muted); }
+.lang-select svg{ width:11px; height:11px; color:var(--text-muted); }
+.swap{
+  width:32px; height:32px; border-radius:50%;
+  display:grid; place-items:center;
+  background:color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border:1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  color:var(--accent);
+  transition:all .2s ease;
+}
+.swap:hover{ transform:rotate(180deg); background:var(--accent); color:var(--accent-ink); }
+.swap svg{ width:14px; height:14px; }
+
+.composer-row{ display:flex; align-items:center; gap:12px; }
+.mic{
+  flex:none; width:48px; height:48px; border-radius:50%;
+  background:linear-gradient(150deg, color-mix(in srgb, var(--accent) 88%, var(--accent-ink)), var(--accent));
+  color:var(--accent-ink);
+  display:grid; place-items:center;
+  box-shadow:var(--shadow-sm), 0 0 0 5px color-mix(in srgb, var(--accent) 10%, var(--bg));
+  transition:transform .15s ease;
+}
+.mic:hover{ transform:scale(1.06); }
+.mic svg{ width:20px; height:20px; }
+.input{
+  flex:1; display:flex; align-items:center;
+  background:color-mix(in srgb, var(--surface-sunken) 55%, var(--surface));
+  border:1px solid var(--border);
+  border-radius:16px; padding:12px 18px;
+  font-size:15px; color:var(--text-muted);
+}
+.send{
+  flex:none; width:42px; height:42px; border-radius:14px;
+  background:var(--surface-sunken);
+  border:1px solid var(--border);
+  color:var(--text-muted);
+  display:grid; place-items:center;
+  transition:all .15s ease;
+}
+.send:hover{ background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
+.send svg{ width:16px; height:16px; }
+.mode-hint{
+  font-size:11.5px; color:var(--text-muted);
+  text-align:center; margin-top:10px;
+}
+.mode-hint b{ color:color-mix(in srgb, var(--accent) 75%, var(--text)); font-weight:700; }
+
+@media (max-width:900px){
+  .msg{ max-width:100%; }
+  header{ padding:12px 18px; flex-wrap:wrap; }
+  .lang-pair{ margin-left:0; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ HEADER ═══════════ -->
+<header>
+  <div class="logo-mark serif" aria-hidden="true">C</div>
+  <div class="brand">
+    <h1 class="serif">Contexta Health</h1>
+    <p>Live medical interpreter · every message independently verified</p>
+  </div>
+  <div class="header-spacer"></div>
+  <div class="session-chip"><b>EN ⇄ FR</b> · Cardiology follow-up · Room 4</div>
+  <div class="status-pill"><span class="status-dot"></span> Interpreter online</div>
+</header>
+
+<!-- ═══════════ CONVERSATION ═══════════ -->
+<main>
+  <div class="session-divider">Consultation started 9:42 AM · Dr. A. Osei with Mrs. M. Tremblay</div>
+
+  <!-- 1 · clinician, auto-verified 98 -->
+  <article class="msg clinician">
+    <div class="avatar">AO</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Dr. Osei</span><span class="role">Clinician</span><span class="time">9:42</span></div>
+      <div class="line original">
+        <span class="lang-tag">EN</span>
+        <p>Good morning, Mrs. Tremblay. I understand you've been having chest pain — can you describe it for me?</p>
+      </div>
+      <div class="line translated">
+        <span class="lang-tag">FR</span>
+        <p>Bonjour, madame Tremblay. Je comprends que vous avez des douleurs à la poitrine — pouvez-vous me les décrire&nbsp;?</p>
+        <button class="play" title="Play in French" aria-label="Play translation aloud"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M2 1.5v9l8-4.5z"/></svg></button>
+      </div>
+      <div class="msg-foot">
+        <span class="badge ok"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>Verified <span class="score">98</span></span>
+        <span class="foot-note">translate → back-translate → judge, all agree</span>
+      </div>
+    </div>
+  </article>
+
+  <!-- 2 · patient, auto-verified 96, dictated + replay -->
+  <article class="msg patient">
+    <div class="avatar">MT</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Mme Tremblay</span><span class="role">Patiente</span><span class="time">9:43</span></div>
+      <div class="line original">
+        <span class="lang-tag">FR</span>
+        <p>La douleur a commencé il y a trois jours. C'est comme une pression, surtout quand je monte l'escalier.</p>
+      </div>
+      <div class="line translated">
+        <span class="lang-tag">EN</span>
+        <p>The pain started three days ago. It feels like a pressure, especially when I climb the stairs.</p>
+        <button class="play" title="Play in English" aria-label="Play translation aloud"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M2 1.5v9l8-4.5z"/></svg></button>
+      </div>
+      <div class="msg-foot">
+        <span class="badge ok"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>Verified <span class="score">96</span></span>
+        <button class="replay-chip" title="Replay the original dictation">
+          <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.5a5 5 0 1 1-4.6 3"/><path d="M2 2v4h4"/></svg>
+          Dictated · replay
+        </button>
+      </div>
+    </div>
+  </article>
+
+  <!-- 3 · clinician, confirmed by clinician, 88 -->
+  <article class="msg clinician">
+    <div class="avatar">AO</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Dr. Osei</span><span class="role">Clinician</span><span class="time">9:44</span></div>
+      <div class="line original">
+        <span class="lang-tag">EN</span>
+        <p>Does the pain travel to your arm, jaw, or back? And how long does each episode last?</p>
+      </div>
+      <div class="line translated">
+        <span class="lang-tag">FR</span>
+        <p>Est-ce que la douleur se déplace vers votre bras, votre mâchoire ou votre dos&nbsp;? Et combien de temps dure chaque épisode&nbsp;?</p>
+        <button class="play" title="Play in French" aria-label="Play translation aloud"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M2 1.5v9l8-4.5z"/></svg></button>
+      </div>
+      <div class="msg-foot">
+        <span class="badge ok"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="4.5" r="2.2"/><path d="M1.5 12c.5-2.4 1.9-3.6 3.5-3.6S8 9.6 8.5 12"/><path d="M9 6.5l1.5 1.5L13 5"/></svg>Confirmed by Dr. Osei <span class="score">88</span></span>
+        <span class="foot-note">reviewed before delivery</span>
+      </div>
+    </div>
+  </article>
+
+  <!-- 4 · patient, human-verified -->
+  <article class="msg patient">
+    <div class="avatar">MT</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Mme Tremblay</span><span class="role">Patiente</span><span class="time">9:45</span></div>
+      <div class="line original">
+        <span class="lang-tag">FR</span>
+        <p>Non, elle reste au milieu de la poitrine. Mais j'ai des étourdissements le matin, après mes comprimés pour la tension.</p>
+      </div>
+      <div class="line translated">
+        <span class="lang-tag">EN</span>
+        <p>No, it stays in the middle of my chest. But I get dizzy spells in the morning, after my blood-pressure tablets.</p>
+        <button class="play" title="Play in English" aria-label="Play translation aloud"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M2 1.5v9l8-4.5z"/></svg></button>
+      </div>
+      <div class="correction">
+        <b>S. Béland, certified interpreter,</b> corrected: <s>"I feel faint"</s> → <b>"I get dizzy spells"</b> and clarified the tablets as blood-pressure medication.
+      </div>
+      <div class="msg-foot">
+        <span class="badge human"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4.5" r="2.4"/><path d="M2.5 12.5c.7-2.6 2.4-4 4.5-4s3.8 1.4 4.5 4"/></svg>Human verified</span>
+        <span class="foot-note">live translator reviewed &amp; corrected</span>
+      </div>
+    </div>
+  </article>
+
+  <!-- 5 · patient, auto-verified 97 -->
+  <article class="msg patient">
+    <div class="avatar">MT</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Mme Tremblay</span><span class="role">Patiente</span><span class="time">9:46</span></div>
+      <div class="line original">
+        <span class="lang-tag">FR</span>
+        <p>Est-ce que je devrais arrêter de les prendre&nbsp;?</p>
+      </div>
+      <div class="line translated">
+        <span class="lang-tag">EN</span>
+        <p>Should I stop taking them?</p>
+        <button class="play" title="Play in English" aria-label="Play translation aloud"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M2 1.5v9l8-4.5z"/></svg></button>
+      </div>
+      <div class="msg-foot">
+        <span class="badge ok"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>Verified <span class="score">97</span></span>
+      </div>
+    </div>
+  </article>
+
+  <!-- 6 · clinician, GATED at 72 -->
+  <article class="msg clinician">
+    <div class="avatar">AO</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Dr. Osei</span><span class="role">Clinician</span><span class="time">9:47</span></div>
+      <div class="line original">
+        <span class="lang-tag">EN</span>
+        <p>Do not take your metoprolol tonight. Take half a tablet tomorrow morning instead, and we'll check your blood pressure again before adjusting the dose.</p>
+      </div>
+
+      <div class="gate">
+        <div class="gate-head">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 1.8l7 2.6v5c0 4.2-2.9 7.3-7 8.8-4.1-1.5-7-4.6-7-8.8v-5z"/><path d="M10 6.5v4"/><circle cx="10" cy="13.2" r=".4" fill="currentColor"/></svg>
+          <div>
+            <div class="gate-title">Held for your review — medication safety</div>
+            <div class="gate-sub">The verification chain flagged this draft. Nothing has been delivered to Mme&nbsp;Tremblay.</div>
+          </div>
+          <div class="gate-score"><span class="meter"><i></i></span>72 / 100</div>
+        </div>
+        <div class="gate-body">
+
+          <div>
+            <div class="gate-label">
+              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="11" height="9" rx="2"/><path d="M4 6h6M4 8.5h4"/></svg>
+              Draft translation · FR — withheld
+            </div>
+            <p class="draft">«&nbsp;<mark title="Negation lost">Prenez votre</mark> <mark title="Wrong drug term">métformine</mark> ce soir. Prenez un demi-comprimé demain matin, et nous vérifierons encore votre tension avant d'ajuster la dose.&nbsp;»</p>
+            <div class="withheld-note">
+              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="6" width="9" height="6" rx="1.5"/><path d="M4.5 6V4.5a2.5 2.5 0 0 1 5 0V6"/></svg>
+              Highlighted phrases are the suspect wording.
+            </div>
+          </div>
+
+          <div>
+            <div class="gate-label">
+              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 4.5H3M5.5 2L3 4.5 5.5 7"/><path d="M2.5 9.5H11M8.5 7L11 9.5 8.5 12"/></svg>
+              Read-back check — what Mme Tremblay would actually hear
+            </div>
+            <p class="backtrans">"<b>Take your metformin tonight.</b> Take half a tablet tomorrow morning, and we will check your blood pressure again before adjusting the dose."</p>
+          </div>
+
+          <div>
+            <div class="gate-label">
+              <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5L13 12H1z"/><path d="M7 5.5v3.2"/><circle cx="7" cy="10.4" r=".4" fill="currentColor"/></svg>
+              Issues found by the judge model
+            </div>
+            <ul class="issues">
+              <li><span class="issue-type">semantic_distortion</span><span>Negation lost — "<b>Do not</b> take" was rendered as "Take".</span></li>
+              <li><span class="issue-type">terminology_substitution</span><span>Drug name changed — "metoprolol" became "<b>métformine</b>" (metformin, a diabetes medication).</span></li>
+            </ul>
+          </div>
+
+          <div class="gate-actions">
+            <button class="btn primary"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>Confirm &amp; deliver</button>
+            <button class="btn secondary"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2.5l2 2L5 11H3V9z"/></svg>Discard &amp; re-edit</button>
+            <button class="btn escalate"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="4" r="2.2"/><path d="M2.5 12c.6-2.4 2.2-3.6 4.5-3.6M9.5 9.5l4 4M13.5 9.5l-4 4"/></svg>Escalate to human translator</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- 7 · clinician, streaming -->
+  <article class="msg clinician">
+    <div class="avatar">AO</div>
+    <div class="bubble">
+      <div class="msg-head"><span class="speaker">Dr. Osei</span><span class="role">Clinician</span><span class="time">9:48</span></div>
+      <div class="line original">
+        <span class="lang-tag">EN</span>
+        <p>While we sort that out, I'm going to order an ECG and some blood work before you leave today.</p>
+      </div>
+      <div class="line translated">
+        <span class="lang-tag">FR</span>
+        <p class="streaming-text">En attendant, je vais demander un électrocardiogramme et des analyses de sang avant votre départ<span class="caret"></span></p>
+      </div>
+      <div class="stages" aria-label="Verification in progress">
+        <span class="stage done"><span class="dot"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.5l2.5 2.5 4.5-6"/></svg></span>Translated</span>
+        <span class="stage-link"></span>
+        <span class="stage active"><span class="dot"></span>Back-translating…</span>
+        <span class="stage-link"></span>
+        <span class="stage pending"><span class="dot"></span>Verifying</span>
+      </div>
+    </div>
+  </article>
+</main>
+
+<!-- ═══════════ SUGGESTIONS + COMPOSER ═══════════ -->
+<div class="dock">
+  <div class="dock-inner">
+    <div class="chips-label">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5l1.4 3.4 3.6.3-2.7 2.4.8 3.5L7 9.2l-3.1 1.9.8-3.5L2 5.2l3.6-.3z"/></svg>
+      Suggested for Dr. Osei · English
+    </div>
+    <div class="chips">
+      <button class="chip">How severe is the pain, from 1 to 10?</button>
+      <button class="chip">Are you allergic to any medications?</button>
+      <button class="chip">I'd like to repeat the dosage instructions.</button>
+      <button class="chip">Do you have any questions so far?</button>
+    </div>
+
+    <div class="composer">
+      <div class="composer-controls">
+        <div>
+          <div class="seg" role="group" aria-label="Who is speaking">
+            <button class="on"><span class="pid c"></span>Dr. Osei</button>
+            <button><span class="pid p"></span>Mme Tremblay</button>
+          </div>
+          <div class="seg-caption">who is speaking</div>
+        </div>
+        <div class="lang-pair">
+          <button class="lang-select"><span class="who">DR</span> English <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5L5 7l3-3.5"/></svg></button>
+          <button class="swap" title="Swap languages" aria-label="Swap languages"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 4.5H3M5.5 2L3 4.5 5.5 7"/><path d="M2.5 9.5H11M8.5 7L11 9.5 8.5 12"/></svg></button>
+          <button class="lang-select"><span class="who">PT</span> Français <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5L5 7l3-3.5"/></svg></button>
+        </div>
+        <div>
+          <div class="seg" role="group" aria-label="Translation mode">
+            <button class="on">Refined</button>
+            <button>Direct</button>
+          </div>
+          <div class="seg-caption">translation mode</div>
+        </div>
+      </div>
+      <div class="composer-row">
+        <button class="mic" title="Hold to dictate" aria-label="Dictate">
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="6" height="10" rx="3"/><path d="M4 9.5a6 6 0 0 0 12 0M10 15.5V18M7 18h6"/></svg>
+        </button>
+        <div class="input">Type in English, or hold the mic to dictate…</div>
+        <button class="send" title="Translate and verify" aria-label="Send">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2L7 9M14 2L9.5 14 7 9 2 6.5z"/></svg>
+        </button>
+      </div>
+      <div class="mode-hint"><b>Refined</b> — natural phrasing, meaning-checked &nbsp;·&nbsp; <b>Direct</b> — literal, word-for-word &nbsp;·&nbsp; every message is verified before delivery</div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

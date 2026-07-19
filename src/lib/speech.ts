@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Lang } from './types'
 
+// Metadata linking a delivered transcript back to its source audio. `audioUrl` is an
+// in-memory object URL for the recorded clip; `audioStart`/`audioEnd` bound the spoken
+// segment in seconds. Each recording is one clip, so audioStart is 0 and audioEnd is the
+// clip duration (whole-utterance granularity — see report notes).
+export interface TranscriptAudio {
+  audioUrl: string
+  audioStart: number
+  audioEnd: number
+}
+
 // Recorded audio goes to our own server, which transcribes it with Whisper via
 // OpenRouter — the browser's Web Speech API only works in genuine Chrome and ships
 // audio to Google, neither of which suits a Chromium-based clinical device.
@@ -77,7 +87,7 @@ function encodeWav(buffer: AudioBuffer): Blob {
  * `onTranscript(text)`. `listening` is true while recording, `transcribing` while the
  * server is working, and `error` holds a user-facing message when something fails.
  */
-export function useSpeechInput(onTranscript: (text: string) => void) {
+export function useSpeechInput(onTranscript: (text: string, audio?: TranscriptAudio) => void) {
   const [listening, setListening] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -128,15 +138,22 @@ export function useSpeechInput(onTranscript: (text: string) => void) {
           // instead of the MediaRecorder WebM whose start its decoder drops.
           let audio: string
           let format: string
+          // `clip` is the exact blob we transcribe; we hand a URL of it back for replay.
+          // `clipDuration` is derived from the decoded buffer (exact), 0 if decode failed.
+          let clip: Blob = blob
+          let clipDuration = 0
           try {
             const AC = window.AudioContext || (window as any).webkitAudioContext
             const ac = new AC()
             const decoded = await ac.decodeAudioData(await blob.arrayBuffer())
             ac.close()
-            audio = await blobToBase64(encodeWav(decoded))
+            clip = encodeWav(decoded)
+            clipDuration = decoded.duration
+            audio = await blobToBase64(clip)
             format = 'wav'
           } catch {
             // Fall back to the raw recording if local decoding isn't available.
+            clip = blob
             audio = await blobToBase64(blob)
             format = pickMime().format
           }
@@ -150,7 +167,10 @@ export function useSpeechInput(onTranscript: (text: string) => void) {
             throw new Error(body?.error || `Transcription failed (${res.status}).`)
           }
           const { text } = await res.json()
-          if (typeof text === 'string' && text.trim()) callbackRef.current(text.trim())
+          if (typeof text === 'string' && text.trim()) {
+            const audioUrl = URL.createObjectURL(clip)
+            callbackRef.current(text.trim(), { audioUrl, audioStart: 0, audioEnd: clipDuration })
+          }
         } catch (e) {
           setError(e instanceof Error ? e.message : 'Transcription failed.')
         } finally {

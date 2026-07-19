@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contexta Health — Liquid Glass Interpreter</title>
+<style>
+/* ============================================================
+   THEME — the ONLY place colors are defined.
+   Every color below flows from these variables via var(),
+   color-mix(...with transparent) tints, or currentColor.
+   Re-theme the entire mockup by editing this block alone.
+   ============================================================ */
+:root{
+  --bg:         #edf1fb;  /* page base — airy blue-white       */
+  --sky-blue:   #9dc0f6;  /* ambient cloud — soft blue         */
+  --sky-lilac:  #c4b2f4;  /* ambient cloud — lilac             */
+  --sky-pink:   #f6bede;  /* ambient cloud — blush pink        */
+  --surface:    #ffffff;  /* glass body (always used as tint)  */
+  --highlight:  #ffffff;  /* specular edge light               */
+  --text:       #1d2342;  /* primary clinical text             */
+  --text-muted: #5a628b;  /* secondary / meta text             */
+  --accent:     #5a6bf0;  /* primary action — blue-violet      */
+  --accent-2:   #e069b9;  /* companion accent — pink           */
+  --ok:         #14805f;  /* verified / healthy                */
+  --warn:       #a26a08;  /* caution / gated                   */
+  --danger:     #cf3f66;  /* critical / destructive            */
+  --border:     #c7d2f0;  /* soft glass border base            */
+  --shadow:     #37448c;  /* diffuse cool shadow tint          */
+}
+
+/* ---------- reset ---------- */
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+html{scroll-behavior:smooth;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  font-size:15px;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+  min-height:100vh;
+  overflow-x:hidden;
+}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer;}
+input{font:inherit;color:inherit;}
+
+/* ---------- ambient cloudy-sky backdrop ---------- */
+.sky{position:fixed;inset:-20vh -20vw;z-index:-2;pointer-events:none;overflow:hidden;
+  background:
+    radial-gradient(120% 90% at 50% -10%, color-mix(in srgb, var(--surface) 90%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface) 55%, var(--bg)), var(--bg) 55%);
+}
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.75;will-change:transform;}
+.blob.b1{width:56vw;height:44vh;left:-8vw;top:-6vh;
+  background:radial-gradient(closest-side, color-mix(in srgb, var(--sky-blue) 80%, transparent), transparent 72%);
+  animation:drift1 46s ease-in-out infinite alternate;}
+.blob.b2{width:50vw;height:48vh;right:-10vw;top:8vh;
+  background:radial-gradient(closest-side, color-mix(in srgb, var(--sky-lilac) 78%, transparent), transparent 72%);
+  animation:drift2 58s ease-in-out infinite alternate;}
+.blob.b3{width:46vw;height:42vh;left:18vw;bottom:-12vh;
+  background:radial-gradient(closest-side, color-mix(in srgb, var(--sky-pink) 72%, transparent), transparent 72%);
+  animation:drift3 52s ease-in-out infinite alternate;}
+.blob.b4{width:34vw;height:30vh;right:14vw;bottom:6vh;
+  background:radial-gradient(closest-side, color-mix(in srgb, var(--sky-blue) 55%, transparent), transparent 72%);
+  animation:drift1 64s ease-in-out infinite alternate-reverse;}
+@keyframes drift1{from{transform:translate(0,0) scale(1);}to{transform:translate(9vw,6vh) scale(1.12);}}
+@keyframes drift2{from{transform:translate(0,0) scale(1.08);}to{transform:translate(-7vw,9vh) scale(.94);}}
+@keyframes drift3{from{transform:translate(0,0) scale(1);}to{transform:translate(6vw,-7vh) scale(1.15);}}
+/* faint grain of light streaks for atmosphere */
+.sky::after{content:"";position:absolute;inset:0;
+  background:
+    linear-gradient(115deg, transparent 30%, color-mix(in srgb, var(--highlight) 26%, transparent) 42%, transparent 54%),
+    linear-gradient(115deg, transparent 62%, color-mix(in srgb, var(--highlight) 14%, transparent) 74%, transparent 86%);
+  mix-blend-mode:soft-light;}
+
+/* ---------- liquid glass primitives ---------- */
+.glass{
+  position:relative;
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 66%, transparent) 0%,
+    color-mix(in srgb, var(--surface) 38%, transparent) 55%,
+    color-mix(in srgb, var(--surface) 52%, transparent) 100%);
+  -webkit-backdrop-filter:blur(26px) saturate(1.7);
+  backdrop-filter:blur(26px) saturate(1.7);
+  border-radius:26px;
+  box-shadow:
+    0 26px 60px -22px color-mix(in srgb, var(--shadow) 30%, transparent),
+    0 4px 14px -6px color-mix(in srgb, var(--shadow) 14%, transparent),
+    inset 0 1px 1px color-mix(in srgb, var(--highlight) 95%, transparent),
+    inset 0 -14px 30px -22px color-mix(in srgb, var(--sky-lilac) 55%, transparent);
+}
+/* luminous specular rim */
+.glass::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1.2px;pointer-events:none;
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--highlight) 96%, transparent),
+    color-mix(in srgb, var(--border) 45%, transparent) 34%,
+    color-mix(in srgb, var(--accent) 22%, transparent) 66%,
+    color-mix(in srgb, var(--highlight) 75%, transparent));
+  -webkit-mask:linear-gradient(var(--surface) 0 0) content-box, linear-gradient(var(--surface) 0 0);
+  -webkit-mask-composite:xor;
+          mask:linear-gradient(var(--surface) 0 0) content-box, linear-gradient(var(--surface) 0 0);
+          mask-composite:exclude;
+}
+/* soft inner top-light */
+.glass::after{
+  content:"";position:absolute;inset:1px;border-radius:inherit;pointer-events:none;
+  background:radial-gradient(120% 60% at 22% 0%, color-mix(in srgb, var(--highlight) 42%, transparent), transparent 55%);
+}
+.glass > *{position:relative;z-index:1;}
+
+.pill{border-radius:999px;}
+
+/* ---------- layout ---------- */
+.app{max-width:960px;margin:0 auto;padding:20px 24px 26px;display:flex;flex-direction:column;gap:20px;min-height:100vh;}
+
+/* ---------- header ---------- */
+header.glass{
+  position:sticky;top:16px;z-index:60;border-radius:999px;
+  display:flex;align-items:center;gap:16px;padding:12px 22px 12px 16px;
+}
+.logo{display:flex;align-items:center;gap:11px;}
+.logo-mark{width:36px;height:36px;border-radius:12px;flex:none;position:relative;
+  background:linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent-2) 80%, var(--accent)));
+  box-shadow:
+    0 8px 18px -6px color-mix(in srgb, var(--accent) 55%, transparent),
+    inset 0 1px 1px color-mix(in srgb, var(--highlight) 80%, transparent);
+  display:grid;place-items:center;color:var(--surface);}
+.logo-name{font-size:16.5px;font-weight:700;letter-spacing:-.015em;}
+.logo-name em{font-style:normal;font-weight:500;color:var(--text-muted);}
+.header-sep{width:1px;height:24px;background:color-mix(in srgb, var(--border) 70%, transparent);}
+.session-pill{display:inline-flex;align-items:center;gap:8px;padding:6px 13px;font-size:12.5px;font-weight:600;color:var(--text-muted);
+  background:color-mix(in srgb, var(--surface) 55%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 80%, transparent);}
+.session-pill strong{color:var(--text);font-weight:700;}
+.status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--text-muted);}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--ok);position:relative;flex:none;
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent);}
+.status-dot::after{content:"";position:absolute;inset:-5px;border-radius:50%;
+  border:1.5px solid color-mix(in srgb, var(--ok) 55%, transparent);animation:ping 2.4s ease-out infinite;}
+@keyframes ping{0%{transform:scale(.5);opacity:.9;}70%,100%{transform:scale(1.5);opacity:0;}}
+
+/* ---------- conversation ---------- */
+.conv{display:flex;flex-direction:column;gap:18px;flex:1;}
+.divider{align-self:center;display:flex;align-items:center;gap:10px;font-size:11.5px;font-weight:600;
+  letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);
+  padding:7px 16px;border-radius:999px;
+  background:color-mix(in srgb, var(--surface) 42%, transparent);
+  -webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4);
+  border:1px solid color-mix(in srgb, var(--highlight) 65%, transparent);
+  box-shadow:0 8px 22px -12px color-mix(in srgb, var(--shadow) 28%, transparent);}
+
+.msg{display:flex;flex-direction:column;max-width:78%;}
+.msg.clinician{align-self:flex-start;}
+.msg.patient{align-self:flex-end;}
+.msg-meta{display:flex;align-items:baseline;gap:9px;margin:0 20px 6px;font-size:12px;color:var(--text-muted);}
+.msg.patient .msg-meta{flex-direction:row-reverse;}
+.speaker{font-weight:700;font-size:12px;letter-spacing:.05em;text-transform:uppercase;}
+.msg.clinician .speaker{color:color-mix(in srgb, var(--accent) 82%, var(--text));}
+.msg.patient .speaker{color:color-mix(in srgb, var(--accent-2) 72%, var(--text));}
+.route{font-weight:600;font-variant-caps:all-small-caps;letter-spacing:.06em;}
+.time{opacity:.8;}
+
+.bubble{padding:16px 20px 14px;border-radius:26px;}
+.msg.clinician .bubble{border-bottom-left-radius:10px;
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 68%, transparent),
+    color-mix(in srgb, color-mix(in srgb, var(--sky-blue) 22%, var(--surface)) 42%, transparent) 60%,
+    color-mix(in srgb, var(--surface) 52%, transparent));}
+.msg.patient .bubble{border-bottom-right-radius:10px;
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 68%, transparent),
+    color-mix(in srgb, color-mix(in srgb, var(--sky-pink) 24%, var(--surface)) 42%, transparent) 60%,
+    color-mix(in srgb, var(--surface) 52%, transparent));}
+
+.orig{font-size:14px;color:var(--text-muted);line-height:1.5;}
+.lang-tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.1em;color:var(--text-muted);
+  padding:2px 7px;border-radius:6px;margin-bottom:5px;
+  background:color-mix(in srgb, var(--text-muted) 11%, transparent);
+  border:1px solid color-mix(in srgb, var(--text-muted) 14%, transparent);}
+.trans .lang-tag{color:color-mix(in srgb, var(--accent) 85%, var(--text));
+  background:color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color:color-mix(in srgb, var(--accent) 18%, transparent);}
+.bubble-sep{height:1px;margin:12px -4px;
+  background:linear-gradient(90deg, transparent, color-mix(in srgb, var(--border) 80%, transparent), transparent);}
+.trans p{font-size:15.5px;font-weight:500;letter-spacing:-.005em;line-height:1.55;}
+
+/* footer row: badge + audio */
+.msg-foot{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap;}
+
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;
+  padding:5px 11px 5px 8px;border-radius:999px;letter-spacing:.01em;
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 70%, transparent),
+             0 4px 10px -5px color-mix(in srgb, var(--shadow) 25%, transparent);}
+.badge svg{flex:none;}
+.badge .score{font-weight:800;font-variant-numeric:tabular-nums;}
+.badge.ok{color:var(--ok);
+  background:color-mix(in srgb, var(--ok) 11%, transparent);
+  border:1px solid color-mix(in srgb, var(--ok) 26%, transparent);}
+.badge.confirmed{color:color-mix(in srgb, var(--accent) 88%, var(--text));
+  background:color-mix(in srgb, var(--accent) 10%, transparent);
+  border:1px solid color-mix(in srgb, var(--accent) 26%, transparent);}
+.badge.human{color:color-mix(in srgb, var(--accent-2) 68%, var(--text));
+  background:color-mix(in srgb, var(--accent-2) 12%, transparent);
+  border:1px solid color-mix(in srgb, var(--accent-2) 30%, transparent);}
+.badge.warn{color:var(--warn);
+  background:color-mix(in srgb, var(--warn) 12%, transparent);
+  border:1px solid color-mix(in srgb, var(--warn) 30%, transparent);}
+.badge.pending{color:var(--text-muted);
+  background:color-mix(in srgb, var(--text-muted) 9%, transparent);
+  border:1px solid color-mix(in srgb, var(--text-muted) 18%, transparent);}
+
+.icon-btn{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:var(--text-muted);flex:none;
+  background:color-mix(in srgb, var(--surface) 60%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 85%, transparent),
+             0 5px 12px -6px color-mix(in srgb, var(--shadow) 30%, transparent);
+  transition:transform .15s ease, color .15s ease;}
+.icon-btn:hover{transform:translateY(-1px);color:var(--accent);}
+.replay{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;color:var(--text-muted);
+  padding:5px 12px 5px 8px;border-radius:999px;
+  background:color-mix(in srgb, var(--surface) 55%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 85%, transparent);
+  transition:color .15s ease;}
+.replay:hover{color:var(--accent);}
+.replay .bars{display:flex;align-items:flex-end;gap:1.5px;height:11px;}
+.replay .bars i{width:2.5px;border-radius:2px;background:currentColor;opacity:.75;}
+.replay .bars i:nth-child(1){height:5px;} .replay .bars i:nth-child(2){height:9px;}
+.replay .bars i:nth-child(3){height:6px;} .replay .bars i:nth-child(4){height:11px;}
+.replay .bars i:nth-child(5){height:4px;}
+.note{font-size:11.5px;color:var(--text-muted);font-style:italic;}
+
+/* ---------- gated exchange ---------- */
+.gate-wrap{align-self:flex-start;max-width:88%;display:flex;flex-direction:column;gap:12px;width:100%;}
+.held .trans{position:relative;border-radius:16px;overflow:hidden;}
+.held .trans p{filter:blur(7px);opacity:.55;-webkit-user-select:none;user-select:none;}
+.held-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;
+  font-size:12px;font-weight:700;color:var(--warn);letter-spacing:.02em;
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 35%, transparent),
+    color-mix(in srgb, var(--warn) 7%, transparent));
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  border:1px dashed color-mix(in srgb, var(--warn) 40%, transparent);border-radius:16px;}
+
+.gate{border-radius:28px;padding:22px 24px;
+  box-shadow:
+    0 30px 70px -24px color-mix(in srgb, var(--shadow) 34%, transparent),
+    0 4px 14px -6px color-mix(in srgb, var(--warn) 16%, transparent),
+    inset 0 1px 1px color-mix(in srgb, var(--highlight) 95%, transparent),
+    inset 0 -14px 30px -22px color-mix(in srgb, var(--warn) 25%, transparent);}
+.gate::before{background:linear-gradient(140deg,
+    color-mix(in srgb, var(--highlight) 96%, transparent),
+    color-mix(in srgb, var(--warn) 38%, transparent) 40%,
+    color-mix(in srgb, var(--warn) 22%, transparent) 70%,
+    color-mix(in srgb, var(--highlight) 75%, transparent));}
+.gate-head{display:flex;align-items:center;gap:16px;margin-bottom:18px;}
+.dial{width:54px;height:54px;border-radius:50%;flex:none;display:grid;place-items:center;position:relative;
+  background:conic-gradient(var(--warn) calc(72 * 3.6deg), color-mix(in srgb, var(--warn) 14%, transparent) 0);
+  box-shadow:0 8px 18px -8px color-mix(in srgb, var(--warn) 45%, transparent);}
+.dial::before{content:"";position:absolute;inset:5px;border-radius:50%;
+  background:color-mix(in srgb, var(--surface) 92%, var(--warn));
+  box-shadow:inset 0 1px 2px color-mix(in srgb, var(--shadow) 18%, transparent);}
+.dial span{position:relative;font-size:16px;font-weight:800;color:var(--warn);font-variant-numeric:tabular-nums;}
+.gate-title{font-size:16px;font-weight:750;letter-spacing:-.01em;display:flex;align-items:center;gap:9px;}
+.gate-title .pulse{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:none;
+  animation:softpulse 1.6s ease-in-out infinite;}
+@keyframes softpulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--warn) 40%, transparent);}
+  50%{box-shadow:0 0 0 6px color-mix(in srgb, var(--warn) 0%, transparent);}}
+.gate-sub{font-size:13px;color:var(--text-muted);margin-top:3px;max-width:52ch;}
+
+.gate-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+@media (max-width:820px){.gate-grid{grid-template-columns:1fr;}}
+.gate-panel{border-radius:18px;padding:15px 17px;
+  background:color-mix(in srgb, var(--surface) 52%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 85%, transparent);}
+.gate-panel h4{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--text-muted);margin-bottom:9px;display:flex;align-items:center;gap:7px;}
+.gate-panel p{font-size:14.5px;line-height:1.6;}
+mark{border-radius:6px;padding:1px 5px;font-weight:650;background:transparent;}
+mark.m-warn{color:color-mix(in srgb, var(--warn) 85%, var(--text));
+  background:color-mix(in srgb, var(--warn) 15%, transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent);}
+mark.m-danger{color:color-mix(in srgb, var(--danger) 88%, var(--text));
+  background:color-mix(in srgb, var(--danger) 12%, transparent);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--danger) 30%, transparent);}
+.backtrans-hint{font-size:11.5px;color:var(--text-muted);margin-top:8px;font-style:italic;}
+
+.issues{grid-column:1 / -1;display:flex;flex-direction:column;gap:8px;}
+.issue{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.5;
+  padding:10px 13px;border-radius:14px;
+  background:color-mix(in srgb, var(--surface) 45%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 45%, transparent);}
+.issue-type{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;font-weight:700;
+  padding:3px 8px;border-radius:7px;margin-top:1px;letter-spacing:.01em;}
+.issue-type.warn{color:var(--warn);background:color-mix(in srgb, var(--warn) 13%, transparent);
+  border:1px solid color-mix(in srgb, var(--warn) 28%, transparent);}
+.issue-type.danger{color:var(--danger);background:color-mix(in srgb, var(--danger) 10%, transparent);
+  border:1px solid color-mix(in srgb, var(--danger) 26%, transparent);}
+.issue b{font-weight:650;}
+
+.gate-actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap;}
+.btn{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;
+  padding:11px 20px;border-radius:999px;letter-spacing:0;
+  transition:transform .15s ease, box-shadow .15s ease;}
+.btn:hover{transform:translateY(-1px);}
+.btn-primary{color:var(--surface);
+  background:linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent-2) 65%, var(--accent)));
+  box-shadow:0 12px 26px -10px color-mix(in srgb, var(--accent) 60%, transparent),
+             inset 0 1px 1px color-mix(in srgb, var(--highlight) 65%, transparent);}
+.btn-glass{color:var(--text);
+  background:color-mix(in srgb, var(--surface) 60%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 90%, transparent),
+             0 8px 18px -10px color-mix(in srgb, var(--shadow) 30%, transparent);}
+.btn-quiet{color:var(--text-muted);
+  background:color-mix(in srgb, var(--surface) 35%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 45%, transparent);}
+.btn-quiet:hover{color:var(--danger);}
+.gate-footnote{margin-left:auto;align-self:center;font-size:11.5px;color:var(--text-muted);}
+
+/* ---------- streaming message ---------- */
+.stage-row{display:flex;align-items:center;gap:6px;margin-top:12px;flex-wrap:wrap;}
+.stage{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;letter-spacing:.02em;
+  padding:5px 11px;border-radius:999px;color:var(--text-muted);
+  background:color-mix(in srgb, var(--text-muted) 8%, transparent);
+  border:1px solid color-mix(in srgb, var(--text-muted) 15%, transparent);}
+.stage.done{color:var(--ok);background:color-mix(in srgb, var(--ok) 10%, transparent);
+  border-color:color-mix(in srgb, var(--ok) 24%, transparent);}
+.stage.active{color:color-mix(in srgb, var(--accent) 90%, var(--text));
+  background:color-mix(in srgb, var(--accent) 11%, transparent);
+  border-color:color-mix(in srgb, var(--accent) 28%, transparent);
+  animation:stagePulse 1.4s ease-in-out infinite;}
+@keyframes stagePulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--accent) 25%, transparent);}
+  50%{box-shadow:0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);}}
+.stage-arrow{color:color-mix(in srgb, var(--text-muted) 55%, transparent);font-size:11px;}
+.spinner{width:11px;height:11px;border-radius:50%;flex:none;
+  border:2px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-top-color:var(--accent);animation:spin 0.9s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.caret{display:inline-block;width:2px;height:1.05em;vertical-align:text-bottom;margin-left:2px;border-radius:2px;
+  background:var(--accent);animation:blink 1.05s steps(1) infinite;}
+@keyframes blink{50%{opacity:0;}}
+.partial{color:color-mix(in srgb, var(--text) 78%, var(--text-muted));}
+
+/* ---------- chips ---------- */
+.chips{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:0 6px;}
+.chips-label{font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--text-muted);
+  display:flex;align-items:center;gap:7px;}
+.chip{font-size:13px;font-weight:600;padding:9px 17px;border-radius:999px;color:var(--text);
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 62%, transparent),
+    color-mix(in srgb, color-mix(in srgb, var(--sky-pink) 20%, var(--surface)) 40%, transparent));
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
+  border:1px solid color-mix(in srgb, var(--highlight) 70%, transparent);
+  box-shadow:0 10px 22px -12px color-mix(in srgb, var(--shadow) 30%, transparent),
+             inset 0 1px 0 color-mix(in srgb, var(--highlight) 90%, transparent);
+  transition:transform .15s ease, box-shadow .15s ease;}
+.chip:hover{transform:translateY(-2px);
+  box-shadow:0 14px 28px -12px color-mix(in srgb, var(--accent) 35%, transparent),
+             inset 0 1px 0 color-mix(in srgb, var(--highlight) 90%, transparent);}
+
+/* ---------- composer ---------- */
+.composer{position:sticky;bottom:16px;z-index:60;border-radius:30px;padding:14px 16px 14px;display:flex;flex-direction:column;gap:12px;}
+.composer-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.seg{display:inline-flex;padding:4px;border-radius:999px;gap:2px;
+  background:color-mix(in srgb, var(--text-muted) 9%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 50%, transparent);
+  box-shadow:inset 0 1px 3px color-mix(in srgb, var(--shadow) 10%, transparent);}
+.seg button{font-size:12.5px;font-weight:700;padding:7px 15px;border-radius:999px;color:var(--text-muted);
+  transition:color .15s ease;display:inline-flex;align-items:center;gap:7px;}
+.seg button.on{color:var(--text);
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 96%, transparent),
+    color-mix(in srgb, var(--surface) 78%, transparent));
+  box-shadow:0 4px 12px -4px color-mix(in srgb, var(--shadow) 28%, transparent),
+             inset 0 1px 0 color-mix(in srgb, var(--highlight) 95%, transparent);}
+.seg button.on .dot-c{background:var(--accent);}
+.seg button.on .dot-p{background:var(--accent-2);}
+.dot-c,.dot-p{width:7px;height:7px;border-radius:50%;background:color-mix(in srgb, var(--text-muted) 45%, transparent);}
+.lang-pair{display:inline-flex;align-items:center;gap:8px;margin-left:auto;}
+.lang-select{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;
+  padding:8px 14px;border-radius:999px;color:var(--text);
+  background:color-mix(in srgb, var(--surface) 60%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 90%, transparent);}
+.lang-select .who{font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--text-muted);}
+.lang-select svg{color:var(--text-muted);}
+.swap{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--accent);flex:none;
+  background:color-mix(in srgb, var(--accent) 10%, transparent);
+  border:1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  box-shadow:inset 0 1px 0 color-mix(in srgb, var(--highlight) 70%, transparent);
+  transition:transform .3s ease;}
+.swap:hover{transform:rotate(180deg);}
+.mode-hint{font-size:11px;color:var(--text-muted);font-weight:600;}
+
+.input-row{display:flex;align-items:center;gap:10px;}
+.field{flex:1;display:flex;align-items:center;gap:12px;padding:6px 8px 6px 20px;border-radius:999px;
+  background:color-mix(in srgb, var(--surface) 48%, transparent);
+  border:1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  box-shadow:inset 0 2px 6px color-mix(in srgb, var(--shadow) 8%, transparent),
+             inset 0 1px 0 color-mix(in srgb, var(--highlight) 60%, transparent);}
+.field input{flex:1;background:transparent;border:none;outline:none;font-size:15px;padding:10px 0;min-width:0;}
+.field input::placeholder{color:color-mix(in srgb, var(--text-muted) 75%, transparent);}
+.send{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:var(--surface);flex:none;
+  background:linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent-2) 55%, var(--accent)));
+  box-shadow:0 10px 22px -8px color-mix(in srgb, var(--accent) 55%, transparent),
+             inset 0 1px 1px color-mix(in srgb, var(--highlight) 60%, transparent);
+  transition:transform .15s ease;}
+.send:hover{transform:translateY(-1px);}
+.mic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;flex:none;position:relative;
+  color:color-mix(in srgb, var(--accent) 90%, var(--text));
+  background:linear-gradient(140deg,
+    color-mix(in srgb, var(--surface) 85%, transparent),
+    color-mix(in srgb, color-mix(in srgb, var(--sky-lilac) 30%, var(--surface)) 60%, transparent));
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);backdrop-filter:blur(16px) saturate(1.5);
+  border:1px solid color-mix(in srgb, var(--highlight) 80%, transparent);
+  box-shadow:0 14px 30px -10px color-mix(in srgb, var(--accent) 40%, transparent),
+             inset 0 1px 1px color-mix(in srgb, var(--highlight) 95%, transparent);
+  transition:transform .15s ease;}
+.mic:hover{transform:scale(1.05);}
+.mic::after{content:"";position:absolute;inset:-6px;border-radius:50%;
+  border:1.5px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  animation:ping 2.8s ease-out infinite;}
+
+/* focus rings */
+button:focus-visible, input:focus-visible{outline:2px solid color-mix(in srgb, var(--accent) 70%, transparent);outline-offset:2px;}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001s !important;animation-iteration-count:1 !important;transition:none !important;}
+}
+@media (max-width:760px){
+  .msg{max-width:92%;}
+  .status .status-text{display:none;}
+  .lang-pair{margin-left:0;}
+}
+</style>
+</head>
+<body>
+
+<div class="sky" aria-hidden="true">
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+  <div class="blob b4"></div>
+</div>
+
+<div class="app">
+
+  <!-- ================= HEADER ================= -->
+  <header class="glass">
+    <div class="logo">
+      <div class="logo-mark">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3c-4.4 0-8 3.1-8 7 0 2.2 1.1 4.1 2.9 5.4L6 21l4.3-2.2c.5.1 1.1.2 1.7.2 4.4 0 8-3.1 8-7s-3.6-9-8-9z" transform="translate(0 1) scale(.92)"/>
+          <path d="M12 8v6M9 11h6"/>
+        </svg>
+      </div>
+      <div class="logo-name">Contexta <em>Health</em></div>
+    </div>
+    <div class="header-sep"></div>
+    <span class="session-pill pill">
+      <strong>EN</strong>
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M7 8h13M17 5l3 3-3 3M17 16H4M7 13l-3 3 3 3"/></svg>
+      <strong>FR</strong>
+      &nbsp;·&nbsp; Cardiology, Exam 4
+    </span>
+    <div class="status">
+      <span class="status-dot"></span>
+      <span class="status-text">Verification chain online &nbsp;·&nbsp; 3 models</span>
+    </div>
+  </header>
+
+  <!-- ================= CONVERSATION ================= -->
+  <main class="conv">
+
+    <div class="divider">Consultation started 09:32 &nbsp;·&nbsp; English ⇄ Français</div>
+
+    <!-- 1 · clinician, auto-verified 98 -->
+    <article class="msg clinician">
+      <div class="msg-meta"><span class="speaker">Clinician</span><span class="route">EN → FR</span><span class="time">09:33</span></div>
+      <div class="bubble glass">
+        <div class="orig">
+          <span class="lang-tag">EN · English</span>
+          <p>Good morning, Mr. Bernard. Can you describe the chest pain you've been having since last night?</p>
+        </div>
+        <div class="bubble-sep"></div>
+        <div class="trans">
+          <span class="lang-tag">FR · Français</span>
+          <p>Bonjour, monsieur Bernard. Pouvez-vous décrire la douleur thoracique que vous ressentez depuis hier soir&nbsp;?</p>
+        </div>
+        <div class="msg-foot">
+          <span class="badge ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V5z"/><path d="M9 12l2 2 4-4"/></svg>Auto-verified <span class="score">·&nbsp;98</span></span>
+          <button class="icon-btn" title="Play in French" aria-label="Play translation audio"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2 · patient, auto-verified 96, dictated + replay -->
+    <article class="msg patient">
+      <div class="msg-meta"><span class="speaker">Patient</span><span class="route">FR → EN</span><span class="time">09:34</span></div>
+      <div class="bubble glass">
+        <div class="orig">
+          <span class="lang-tag">FR · Français</span>
+          <p>C'est comme une pression au centre de la poitrine. Ça a commencé hier vers 22&nbsp;heures, pendant que je montais l'escalier.</p>
+        </div>
+        <div class="bubble-sep"></div>
+        <div class="trans">
+          <span class="lang-tag">EN · English</span>
+          <p>It feels like pressure in the centre of my chest. It started yesterday around 10&nbsp;p.m., while I was climbing the stairs.</p>
+        </div>
+        <div class="msg-foot">
+          <span class="badge ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V5z"/><path d="M9 12l2 2 4-4"/></svg>Auto-verified <span class="score">·&nbsp;96</span></span>
+          <button class="replay pill" title="Replay original dictation">
+            <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            Replay dictation · 0:09
+          </button>
+          <button class="icon-btn" title="Play in English" aria-label="Play translation audio"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3 · clinician, confirmed by clinician 89 -->
+    <article class="msg clinician">
+      <div class="msg-meta"><span class="speaker">Clinician</span><span class="route">EN → FR</span><span class="time">09:35</span></div>
+      <div class="bubble glass">
+        <div class="orig">
+          <span class="lang-tag">EN · English</span>
+          <p>Does the pain spread to your left arm, your jaw, or your back?</p>
+        </div>
+        <div class="bubble-sep"></div>
+        <div class="trans">
+          <span class="lang-tag">FR · Français</span>
+          <p>Est-ce que la douleur s'étend vers votre bras gauche, votre mâchoire ou votre dos&nbsp;?</p>
+        </div>
+        <div class="msg-foot">
+          <span class="badge confirmed"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Clinician confirmed <span class="score">·&nbsp;89</span></span>
+          <button class="icon-btn" title="Play in French" aria-label="Play translation audio"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></button>
+          <span class="note">Reviewed &amp; approved before delivery</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4 · patient, human-verified -->
+    <article class="msg patient">
+      <div class="msg-meta"><span class="speaker">Patient</span><span class="route">FR → EN</span><span class="time">09:37</span></div>
+      <div class="bubble glass">
+        <div class="orig">
+          <span class="lang-tag">FR · Français</span>
+          <p>Non, elle reste au même endroit. Je prends déjà du bisoprolol, cinq milligrammes, une fois par jour.</p>
+        </div>
+        <div class="bubble-sep"></div>
+        <div class="trans">
+          <span class="lang-tag">EN · English</span>
+          <p>No, it stays in one place. I already take bisoprolol, five milligrams, once a day.</p>
+        </div>
+        <div class="msg-foot">
+          <span class="badge human"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.9-5 7-5s5.8 1.8 7 5"/></svg>Human verified</span>
+          <button class="icon-btn" title="Play in English" aria-label="Play translation audio"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></button>
+          <span class="note">Interpreter corrected drug name — "bisacodyl" → "bisoprolol"</span>
+        </div>
+      </div>
+    </article>
+
+    <!-- 5 · clinician, auto-verified 97 -->
+    <article class="msg clinician">
+      <div class="msg-meta"><span class="speaker">Clinician</span><span class="route">EN → FR</span><span class="time">09:39</span></div>
+      <div class="bubble glass">
+        <div class="orig">
+          <span class="lang-tag">EN · English</span>
+          <p>Thank you. I'm going to give you nitroglycerin for the pain. Please listen carefully to the next instruction.</p>
+        </div>
+        <div class="bubble-sep"></div>
+        <div class="trans">
+          <span class="lang-tag">FR · Français</span>
+          <p>Merci. Je vais vous donner de la nitroglycérine pour la douleur. Écoutez bien l'instruction qui suit, s'il vous plaît.</p>
+        </div>
+        <div class="msg-foot">
+          <span class="badge ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 3v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V5z"/><path d="M9 12l2 2 4-4"/></svg>Auto-verified <span class="score">·&nbsp;97</span></span>
+          <button class="icon-btn" title="Play in French" aria-label="Play translation audio"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10-6.5z"/></svg></button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 6 · GATED exchange -->
+    <div class="gate-wrap">
+      <article class="msg clinician held" style="max-width:100%;align-self:stretch;">
+        <div class="msg-meta"><span class="speaker">Clinician</span><span class="route">EN → FR</span><span class="time">09:40</span></div>
+        <div class="bubble glass">
+          <div class="orig">
+            <span class="lang-tag">EN · English</span>
+            <p>Do not take more than one nitroglycerin tablet. If the pain has not stopped after five minutes, call for help immediately.</p>
+          </div>
+          <div class="bubble-sep"></div>
+          <div class="trans">
+            <span class="lang-tag">FR · Français</span>
+            <p>Prenez plus d'un comprimé de nitrite. Si la douleur s'est arrêtée après cinq minutes, appelez immédiatement à l'aide.</p>
+            <div class="held-overlay">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>
+              Delivery held — awaiting your review
+            </div>
+          </div>
+          <div class="msg-foot">
+            <span class="badge warn"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3L2 20h20z"/><path d="M12 10v4.5M12 17.5v.1"/></svg>Gated <span class="score">·&nbsp;72</span></span>
+            <span class="note">Not spoken to the patient yet</span>
+          </div>
+        </div>
+      </article>
+
+      <section class="gate glass" aria-label="Verification gate">
+        <div class="gate-head">
+          <div class="dial" role="img" aria-label="Confidence 72 out of 100"><span>72</span></div>
+          <div>
+            <div class="gate-title"><span class="pulse"></span>Low confidence — review before delivery</div>
+            <p class="gate-sub">The verification chain found meaning-critical differences between what you said and this draft. Nothing has been delivered.</p>
+          </div>
+        </div>
+
+        <div class="gate-grid">
+          <div class="gate-panel">
+            <h4><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h10"/></svg>Draft translation · FR</h4>
+            <p><mark class="m-danger">Prenez plus d'un</mark> comprimé de <mark class="m-danger">nitrite</mark>. Si la douleur <mark class="m-warn">s'est arrêtée</mark> après cinq minutes, appelez immédiatement à l'aide.</p>
+          </div>
+          <div class="gate-panel">
+            <h4><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 5 5v3"/></svg>Back-translation · EN</h4>
+            <p>"Take more than one nitrite tablet. If the pain has stopped after five minutes, call for help immediately."</p>
+            <p class="backtrans-hint">What the patient would actually hear, translated back into English.</p>
+          </div>
+
+          <div class="issues">
+            <div class="issue">
+              <span class="issue-type danger">semantic_distortion</span>
+              <span>Negation lost — <b>"Do not take more than one"</b> became <b>"Take more than one"</b>. The dosage limit is inverted.</span>
+            </div>
+            <div class="issue">
+              <span class="issue-type danger">terminology_substitution</span>
+              <span><b>"nitroglycerin"</b> rendered as <b>"nitrite"</b> — a different substance, not the prescribed drug.</span>
+            </div>
+            <div class="issue">
+              <span class="issue-type warn">semantic_distortion</span>
+              <span>Condition flipped — <b>"has not stopped"</b> became <b>"has stopped"</b>, reversing when the patient should call for help.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="gate-actions">
+          <button class="btn btn-glass"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Confirm &amp; deliver</button>
+          <button class="btn btn-quiet"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>Discard &amp; re-edit</button>
+          <button class="btn btn-primary"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.9-5 7-5s5.8 1.8 7 5"/></svg>Escalate to human translator</button>
+          <span class="gate-footnote">Avg. interpreter response &lt; 40 s</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- 7 · patient, streaming -->
+    <article class="msg patient">
+      <div class="msg-meta"><span class="speaker">Patient</span><span class="route">FR → EN</span><span class="time">09:41</span></div>
+      <div class="bubble glass">
+        <div class="orig">
+          <span class="lang-tag">FR · Français</span>
+          <p>D'accord. Est-ce que je peux continuer à prendre mon bisoprolol en même temps&nbsp;?</p>
+        </div>
+        <div class="bubble-sep"></div>
+        <div class="trans">
+          <span class="lang-tag">EN · English</span>
+          <p class="partial">Okay. Can I keep taking my bisoprolol at the same t<span class="caret" aria-hidden="true"></span></p>
+        </div>
+        <div class="stage-row" aria-label="Verification progress">
+          <span class="stage done"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>Translated</span>
+          <span class="stage-arrow">›</span>
+          <span class="stage active"><span class="spinner" aria-hidden="true"></span>Back-translating</span>
+          <span class="stage-arrow">›</span>
+          <span class="stage">Verifying</span>
+          <span class="badge pending" style="margin-left:auto;">Score pending</span>
+        </div>
+      </div>
+    </article>
+
+  </main>
+
+  <!-- ================= SUGGESTED REPLIES ================= -->
+  <div class="chips" aria-label="Suggested replies">
+    <span class="chips-label">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z"/><path d="M18.5 15l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>
+      Suggested — Patient · FR
+    </span>
+    <button class="chip">Oui, la douleur est toujours là</button>
+    <button class="chip">Pouvez-vous répéter, s'il vous plaît&nbsp;?</button>
+    <button class="chip">Je ne comprends pas ce mot</button>
+  </div>
+
+  <!-- ================= COMPOSER ================= -->
+  <footer class="composer glass">
+    <div class="composer-row">
+      <div class="seg" role="group" aria-label="Who is speaking">
+        <button><span class="dot-c"></span>Clinician</button>
+        <button class="on"><span class="dot-p"></span>Patient</button>
+      </div>
+      <div class="lang-pair">
+        <button class="lang-select"><span class="who">CLINICIAN</span>English<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <button class="swap" title="Swap languages" aria-label="Swap languages">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h13M17 5l3 3-3 3M17 16H4M7 13l-3 3 3 3"/></svg>
+        </button>
+        <button class="lang-select"><span class="who">PATIENT</span>Français<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <div class="seg" role="group" aria-label="Translation mode" title="Refined = natural phrasing · Direct = literal">
+        <button class="on">Refined</button>
+        <button>Direct</button>
+      </div>
+    </div>
+    <div class="input-row">
+      <button class="mic" title="Dictate in French" aria-label="Start dictation">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <div class="field pill">
+        <input type="text" placeholder="Parlez ou écrivez en français… la traduction sera vérifiée avant d'être lue." aria-label="Message">
+        <button class="send" title="Translate & verify" aria-label="Send">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>

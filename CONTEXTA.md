@@ -1,0 +1,352 @@
+# Contexta Health — Project Context
+
+> A background/context brief for LLMs and AI assistants working on Contexta. This
+> describes what the product is, its architecture, features, data models, and
+> conventions so an assistant can be productive without re-deriving everything from
+> the source.
+
+---
+
+## 1. What Contexta is
+
+**Contexta Health** is a live, AI-powered **medical interpreter** for clinical
+consultations. A clinician and a patient who don't share a language talk through it:
+each message is translated in real time, and every translation is **automatically
+verified** by an independent chain of models before it's trusted. Low-confidence or
+medication-sensitive exchanges can be **escalated to a human translator** who reviews
+and corrects the AI draft.
+
+The design priority is **clinical safety over fluency**: it would rather flag a
+translation for human confirmation than silently pass a subtly wrong one. Negations,
+dosages, units, frequencies, laterality (left/right), severity, and question-vs-statement
+form must survive translation exactly.
+
+- **Package name:** `contexta-health`, v0.1.0, private.
+- **Original MVP:** EN↔FR interpreter with a 3-model verification chain.
+- **Now:** any-to-any across **11 languages**, server-side speech I/O, recommended
+  replies, SNOMED CT / ICD-10-CA terminology enrichment, and a human-translator
+  escalation queue + dashboard.
+
+---
+
+## 2. Tech stack
+
+| Layer | Choice |
+|---|---|
+| Frontend | React 19 + TypeScript, Vite 6, Tailwind CSS 4 (`@tailwindcss/vite`) |
+| Backend | Node.js + Express 4, ES modules (`.mjs`) |
+| LLM gateway | **OpenRouter** (single API for all models: translate, judge, STT, TTS, suggest) |
+| Persistence | **better-sqlite3** (synchronous, no ORM), file at `server/data/contexta.db` (WAL mode) |
+| Realtime | **Server-Sent Events (SSE)** — never WebSockets |
+| Config | `dotenv` — secrets in `.env` |
+
+**Dependency discipline (important constraint):** the only backend runtime deps are
+`better-sqlite3`, `dotenv`, `express`, and React. No ORMs, no client-side router, no
+socket libraries, no auth frameworks. New features are expected to respect this.
+
+### Scripts
+- `npm run dev` — runs API + web concurrently (`concurrently`, api on cyan / web on magenta).
+- `npm run dev:api` — `node server/index.mjs` (API on port `3001`, override `API_PORT`).
+- `npm run dev:web` — Vite dev server (default port 5173).
+- `npm run typecheck` — `tsc --noEmit`. **Must pass at the end of any change.**
+- `npm run build` — `tsc --noEmit && vite build`.
+
+---
+
+## 3. The translation pipeline (the core idea)
+
+Every message flows through `server/pipeline.mjs` → `runExchange()`, which streams
+stages to the client over SSE. The verification chain deliberately uses **three
+different model families** so the judge never grades its own homework.
+
+**Stages, in order:**
+
+0. **MeSH anchors** (`findAnchors`, `server/glossary.mjs`) — curated EN↔FR medical
+   glossary (~225 entries, Le MeSH bilingue). Matched terms become hard constraints the
+   translator MUST honor.
+1. **Terminology enrichment** (`enrichMessage`, `server/terminology.mjs`) — SNOMED CT +
+   ICD-10-CA lookup to scope the message to a clinical **domain/specialty**, helping
+   disambiguate polysemous terms. Never throws; degrades gracefully.
+2. **Stage A — Forward translation** (streamed, token by token) via the translator model,
+   with conversation context, anchors, and domain enrichment injected into the prompt.
+   Temperature `0.1` in `direct` mode, `0.3` in `refined` mode.
+3. **Stage B — Blind back-translation** via a *different* model. Deliberately isolated:
+   **no context, no glossary, no hint it's a back-translation**. That isolation is what
+   makes the verification meaningful. Temperature `0`.
+4. **Stage C — Judge verdict** via a *third* model: scores 0–100 how well the clinical
+   **meaning** survived the round trip, and returns typed issues. Temperature `0`.
+5. **Routing signal** (`computeRouting`, `server/routing.mjs`) — deterministic, advisory
+   layer that flags exchanges for human review and marks suspect character spans.
+
+### SSE events emitted (the `send(event, data)` contract)
+`anchors` → `enrichment` → `delta` (repeated, streamed tokens) → `translation` →
+`stage` (`backtranslating`) → `backtranslation` → `stage` (`verifying`) → `verdict` →
+`routing` → `done`. Errors emit `error`.
+
+### The judge's issue taxonomy (from `server/prompts.mjs`)
+- `fabrication` — output contains info not in source. **Score capped at 30.**
+- `critical_omission` — clinically relevant info dropped. **Score capped at 40.**
+- `semantic_distortion` — meaning changed (lost negation, changed severity/laterality/
+  timing, question↔statement). Penalized below 60 if it affects clinical decisions.
+- `terminology_substitution` — plausible-but-wrong term (e.g. "heart failure" → "heart
+  attack", wrong drug/dose/unit). Penalized below 60.
+- `other` — any other meaningful distortion.
+
+Synonyms, reordering, and register shifts are legitimate and scored high (95–100). The
+judge prompt is hardened against prompt injection: text inside `<original>` /
+`<back_translation>` tags is treated purely as data to score.
+
+### Confidence gate
+`CONFIDENCE_THRESHOLD = 90`. This constant is **duplicated in three places that must
+stay in sync**: `src/lib/types.ts`, `server/index.mjs`, `server/routing.mjs`.
+- score ≥ 90 → status `auto` (passes straight through, delivered).
+- score < 90, unparseable, or `null` → status `needs_confirmation` (clinician must act).
+- Judge scores are **floored, not rounded** — a fractional score fails toward the
+  confirmation path. Unparseable judge output fails safe into `needs_confirmation`.
+
+---
+
+## 4. Models (via OpenRouter)
+
+Defined in `server/pipeline.mjs` `MODELS`, all overridable via env vars:
+
+| Role | Default model | Env override |
+|---|---|---|
+| Translator | `anthropic/claude-sonnet-4.5` | `CONTEXTA_TRANSLATOR_MODEL` |
+| Back-translator | `google/gemini-2.5-flash` | `CONTEXTA_BACK_MODEL` |
+| Judge | `openai/gpt-5-mini` | `CONTEXTA_JUDGE_MODEL` |
+| STT (speech-to-text) | `openai/whisper-large-v3-turbo` | `CONTEXTA_STT_MODEL` |
+| TTS (text-to-speech) | `google/gemini-3.1-flash-tts-preview` | `CONTEXTA_TTS_MODEL` |
+| TTS voice | `Kore` (multilingual) | `CONTEXTA_TTS_VOICE` |
+| Suggested replies | `deepseek/deepseek-v4-flash` | `CONTEXTA_SUGGEST_MODEL` |
+
+`server/openrouter.mjs` wraps OpenRouter's `chat/completions`, `audio/transcriptions`,
+and `audio/speech` endpoints. Token budget scales to input length (2000–8000). All model
+calls honor an `AbortController` — when the client disconnects, in-flight calls abort so
+you stop paying for them.
+
+**Required env var:** `OPENROUTER_API_KEY` (translations fail without it). `/api/health`
+reports whether it's set.
+
+---
+
+## 5. Languages (11 supported)
+
+Defined in `server/languages.mjs` (mirrored in `src/lib/languages.ts` — keep both in
+sync). **Any-to-any**: any supported language can be source or target (source ≠ target).
+
+English, French, Spanish, Arabic, Mandarin Chinese (Simplified), Hindi, Urdu,
+Portuguese, Russian, German, Turkish.
+
+Each language carries a Whisper code and a **formal-register rule** injected into
+prompts (e.g. French "vous", Spanish "usted", German "Sie", Chinese "您", Hindi "आप").
+English has no formal rule.
+
+---
+
+## 6. Terminology enrichment (SNOMED CT + ICD-10-CA)
+
+`server/terminology.mjs` — `enrichMessage(text)` returns
+`{ snomed: [{conceptId, term, hierarchyPath[]}], icd10: [{code, term}], domains: [] }`.
+
+- **SNOMED CT** via **NCBO BioPortal** search (`data.bioontology.org/search`), English-only,
+  **exact-match only** (would rather miss a term than inject a fuzzy off-topic concept).
+  Ancestor labels fetched to build a hierarchy path.
+- **ICD-10** via a local supplement (`server/icd10-ca-supplement.json`, ~180 codes with
+  keywords) for term→code, plus the **WHO ICD API** to enrich a code's authoritative
+  title. The WHO free-text search doesn't work, so the local supplement is the term→code
+  path.
+- **`domains`** is the key narrowing signal — mapped from SNOMED terms/hierarchy + ICD
+  titles to clinical specialties (Cardiology, Pulmonology, Gastroenterology,
+  Endocrinology, Neurology, Psychiatry, Nephrology, Musculoskeletal, Dermatology,
+  Infectious disease, Oncology, Obstetrics & gynecology, Hematology) via regex rules in
+  `DOMAIN_RULES`.
+- **Everything degrades gracefully**: 4s network timeout, LRU caches (500 entries each),
+  capped fan-out (max 8 SNOMED queries/message). A missing key or failed call just skips
+  that source. Enrichment is best-effort and **never throws**.
+- Enrichment feeds **only the translator prompt** (domain context), never the judge or
+  back-translator.
+
+---
+
+## 7. Human-translator escalation + dashboard
+
+Optional feature: if the SQLite layer fails to initialize, escalation is disabled but the
+translate pipeline keeps working (`server/index.mjs` imports `escalations.mjs` in a
+try/catch). **Escalation must never block the chat.**
+
+### Routing / escalation triggers (`server/routing.mjs`)
+Routing is **strongly urged, never automatic**. Two triggers raise the urge:
+1. **`low_confidence`** — same gate as `needs_confirmation` (score < 90 or null).
+2. **`pharmacy_terms`** — dosage/drug/frequency/route language detected in the original
+   OR translation (regex: `500 mg`, `5ml`, `twice daily`, `BID/TID/QID/PRN`, `par voie
+   orale`, etc.) OR a medication signal from SNOMED/ICD-10 enrichment (drug-related ICD
+   ranges T36–T50, Y40–Y59, Z79, F10–F19).
+
+`computeRouting()` returns `{ recommended, reasons, suspectSpans }` where each
+`suspectSpan` is a valid `[start, end)` index into the **translation** with a reason
+(`pharmacy` | `anchor_mismatch` | `judge_issue`) and optional suggestion. Spans come from
+pharmacy matches, glossary anchors whose target didn't survive, and judge issues that
+quote a phrase found verbatim. Overlapping spans are merged. The clinician can always
+decline and confirm the AI translation, or manually escalate any exchange.
+
+### Persistence (`server/db.mjs`)
+Three tables, seeded idempotently on startup:
+- `translators(id, name UNIQUE, pin_hash, language_pairs)` — PINs hashed with
+  `crypto.scrypt` (salt:hash), verified with `timingSafeEqual`.
+- `escalations(id, exchange_json, source_lang, target_lang, trigger, status, claimed_by,
+  corrected_translation, edited_spans_json, created_at, resolved_at)` —
+  status: `open | claimed | resolved | cancelled`.
+- `sessions(token, translator_id, created_at)` — opaque UUID tokens.
+
+**Seeded demo translators (PIN `1234`):** Marie Tremblay (en↔fr), Omar Haddad (en↔ar),
+Priya Sharma (en↔hi, en↔ur, en↔fr).
+
+### Escalation API (`server/escalations.mjs`)
+- `POST /api/translator/login` — name + PIN → `{ token, translator }`.
+- `POST /api/escalations` — clinician files an escalation (unauthenticated; full exchange
+  + trigger). Broadcasts `escalation_created`.
+- `GET /api/escalations?langPair=en-fr` — queue (open + claimed), optionally filtered by
+  language pair.
+- `POST /api/escalations/:id/claim` — auth'd; open → claimed. Broadcasts `escalation_claimed`.
+- `POST /api/escalations/:id/release` — auth'd; claimed → open. Broadcasts `escalation_released`.
+- `POST /api/escalations/:id/resolve` — auth'd; sets corrected text + edited spans.
+  Broadcasts `escalation_resolved`.
+- `GET /api/escalations/stream` — shared SSE feed (25s heartbeat). Both the dashboard and
+  the clinician app subscribe; the clinician filters to its own exchange IDs.
+
+Auth = `Authorization: Bearer <token>` middleware (`requireTranslator`).
+
+### Translator dashboard (`src/translator/`)
+Same Vite app, **no router**: `src/main.tsx` renders `TranslatorApp` when
+`location.pathname` starts with `/translator`, otherwise `App` (the interpreter).
+Files: `TranslatorApp.tsx`, `Login.tsx`, `Queue.tsx`, `Review.tsx`, `spans.ts` (span
+highlighting logic), `api.ts`, `ui.tsx`, `translator.css`.
+
+Flow: **Login** (pick profile + PIN) → **Queue** (live via SSE, language-pair filtered,
+trigger badges) → **Review** (original, AI draft with clickable highlighted suspect
+spans, back-translation, judge issues, anchors; click-to-edit + free-edit; Approve /
+Submit correction / Release). On resolve, the clinician's chat updates live to
+`human_verified` with the corrected text.
+
+---
+
+## 8. Other server APIs (`server/index.mjs`)
+
+- `GET /api/health` — `{ ok, models }`; `ok` reflects whether `OPENROUTER_API_KEY` is set.
+- `POST /api/translate` — the SSE pipeline endpoint (section 3). Validates: text non-empty,
+  ≤4000 chars, source/target supported and different.
+- `POST /api/exchange-action` — audit log of clinician `confirmed`/`rejected` overrides.
+- `POST /api/suggest` — recommended next replies (`server/suggest.mjs`). Role-aware
+  (clinician suggestions = follow-up questions/next steps; patient = plausible replies
+  that never invent clinical facts). Silent on failure.
+- `POST /api/transcribe` — Whisper STT. Accepts base64 audio (webm/ogg/mp3/wav/m4a/flac/
+  aac), ≤25MB.
+- `POST /api/tts` — Gemini TTS → returns WAV (16-bit mono PCM @ 24kHz wrapped in a WAV
+  header by `pcmToWav`).
+
+**Audit logging:** every exchange appends a JSONL record to `server/../logs/exchanges.jsonl`
+(original, translation, back-translation, score, issues, summary, status). Best-effort.
+
+**Input sanitization:** conversation context capped at last 6 entries / 2000 chars each;
+suggestion history at last 8. Only `clinician`/`patient` speakers and supported languages
+pass.
+
+---
+
+## 9. Frontend (`src/`)
+
+Single-page React app. Entry `src/main.tsx`; main component `src/App.tsx`.
+
+- **State** is plain React `useState`/`useRef` — no state library. The app holds an array
+  of `Exchange` objects and patches them as SSE events arrive.
+- **`src/lib/api.ts`** — `streamTranslate` (SSE parser with per-event callbacks),
+  `createEscalation`, `openEscalationStream`, `fetchHealth`.
+- **`src/lib/speech.ts`** — mic capture via `MediaRecorder`; recorded audio is sent to
+  *our* server for Whisper transcription (deliberately NOT the browser Web Speech API,
+  which only works in real Chrome and ships audio to Google — unsuitable for a
+  clinical device). Playback uses server TTS. Recorded exchanges keep an in-memory
+  `audioUrl` object URL so the clinician can replay what was dictated.
+- **Components:** `Header`, `EmptyState`, `MessageBubble`, `ConfirmationCard` (the
+  `needs_confirmation` gate + escalation banner), `AccuracyBadge` (score/status badge,
+  incl. human-verified), `Composer` (text + mic input, speaker/language selectors, swap),
+  `SuggestedReplies`.
+- **Theme:** light/dark, resolved before first paint by an inline script in `index.html`
+  (stored `contexta-theme` wins, else system preference).
+- **Fonts:** Inter (UI), Fraunces (display), plus Noto Sans Arabic/Devanagari/SC for
+  non-Latin scripts.
+
+### Key UI behaviors
+- Low-score translations stay **blurred behind the confirmation card**; a late error
+  never downgrades a settled/gated exchange (`SETTLED` guard).
+- Only **delivered** exchanges (`auto`, `confirmed`, `human_verified`) feed conversation
+  context and suggestions (`DELIVERED` guard).
+- Discarding a translation repopulates the composer with the original for editing.
+- Suggestions use a sequence-number guard to drop stale responses.
+
+---
+
+## 10. Core data model (`src/lib/types.ts`)
+
+**`ExchangeStatus`:** `translating` → `backtranslating` → `verifying` →
+`auto` | `needs_confirmation` → (`confirmed` | `rejected`) | (`escalated` →
+`human_verified`) | `error`.
+
+Key interfaces: `Exchange` (the central object — original, translation, backTranslation,
+score, issues, summary, anchors, `enrichment?`, `routing?`, `humanCorrection?`, status,
+mode, audio fields), `Issue`, `Anchor`, `TerminologyEnrichment`, `SuspectSpan`, `Routing`,
+`Escalation`, `ContextEntry`, `HistoryEntry`. Speakers: `clinician` | `patient`. Modes:
+`refined` (natural, fluent — default) | `direct` (literal).
+
+---
+
+## 11. Conventions & constraints for contributors (human or AI)
+
+- **SSE, not WebSockets.** Follow the existing `send(event, data)` streaming style.
+- **Keep `CONFIDENCE_THRESHOLD = 90` in sync** across `types.ts`, `index.mjs`, `routing.mjs`.
+- **`server/languages.mjs` mirrors `src/lib/languages.ts`** — edit both.
+- **Don't touch model config, temperatures, or the judge/back-translator prompts** unless
+  that's explicitly the task — the verification chain's integrity depends on the judge and
+  back-translator staying blind/independent.
+- **Fail safe:** anything that can't be verified should land in `needs_confirmation`, not
+  pass silently. Optional features (escalation, enrichment, suggestions) must degrade
+  gracefully and never break the core translate flow.
+- **Minimal dependencies.** Only `better-sqlite3` was added for escalation; no new heavy
+  deps expected.
+- **`npm run typecheck` must pass** and the app must boot with `npm run dev` before a
+  change is done.
+- Secrets live in `.env` (`OPENROUTER_API_KEY`, `CONTEXTA_BIOONTOLOGY_KEY`,
+  `CONTEXTA_ICD_CLIENT_ID`, `CONTEXTA_ICD_CLIENT_SECRET`). `server/data/` (the SQLite DB)
+  and `logs/` are gitignored.
+
+---
+
+## 12. File map (quick reference)
+
+```
+server/
+  index.mjs          Express app, all HTTP/SSE routes, audit log, WAV wrapper
+  pipeline.mjs       runExchange() — the 3-stage verification chain + MODELS
+  prompts.mjs        translator / back-translator / judge prompt builders
+  glossary.mjs       Le MeSH EN↔FR anchor glossary (~225 entries) + findAnchors
+  terminology.mjs    SNOMED CT + ICD-10 enrichMessage() (BioPortal + WHO + local)
+  icd10-ca-supplement.json   ~180 ICD-10-CA codes with keywords
+  routing.mjs        computeRouting() — human-review triggers + suspect spans
+  escalations.mjs    escalation REST routes + shared SSE broadcaster
+  db.mjs             better-sqlite3 schema, PIN hashing, demo seed
+  languages.mjs      11-language config (mirror of src/lib/languages.ts)
+  suggest.mjs        suggestReplies() — recommended next turns
+  openrouter.mjs     OpenRouter chat/STT/TTS wrappers
+src/
+  main.tsx           entry; path-based split App vs TranslatorApp
+  App.tsx            interpreter UI + state orchestration
+  index.css          Tailwind + theme
+  components/        Header, EmptyState, MessageBubble, ConfirmationCard,
+                     AccuracyBadge, Composer, SuggestedReplies
+  lib/
+    types.ts         Exchange + all shared types, CONFIDENCE_THRESHOLD
+    languages.ts     language list (mirror of server)
+    api.ts           streamTranslate SSE client, escalation client, health
+    speech.ts        mic capture + server STT/TTS
+  translator/        dashboard: TranslatorApp, Login, Queue, Review, spans, api, ui
+```

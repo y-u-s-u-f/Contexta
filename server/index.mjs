@@ -1,9 +1,25 @@
 import 'dotenv/config'
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
 import express from 'express'
 import { runExchange, MODELS } from './pipeline.mjs'
 import { suggestReplies } from './suggest.mjs'
 import { transcribe, synthesizeSpeech } from './openrouter.mjs'
 import { SUPPORTED, whisperCode, ttsVoiceFor } from './languages.mjs'
+
+const LOG_DIR = path.join(fileURLToPath(new URL('.', import.meta.url)), '..', 'logs')
+const LOG_FILE = path.join(LOG_DIR, 'exchanges.jsonl')
+const CONFIDENCE_THRESHOLD = 90 // must match src/lib/types.ts
+
+function appendLog(record) {
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true })
+    fs.appendFileSync(LOG_FILE, JSON.stringify(record) + '\n')
+  } catch (err) {
+    console.warn('[audit]', err)
+  }
+}
 
 const TTS_PCM_RATE = 24000 // Gemini TTS pcm is 16-bit mono @ 24kHz
 
@@ -65,7 +81,7 @@ function sanitizeHistory(history) {
 }
 
 app.post('/api/translate', async (req, res) => {
-  const { text, sourceLang, targetLang, mode, context } = req.body ?? {}
+  const { text, sourceLang, targetLang, mode, context, specialty, id: exchangeId } = req.body ?? {}
   if (
     typeof text !== 'string' ||
     !text.trim() ||
@@ -85,35 +101,82 @@ app.post('/api/translate', async (req, res) => {
   res.setHeader('Connection', 'keep-alive')
   res.flushHeaders()
 
+  // Capture pipeline output for audit logging without touching pipeline.mjs.
+  const auditData = { translation: '', backTranslation: '', score: null, issues: [], summary: '', hadError: false }
   const send = (event, data) => {
     if (!res.writableEnded) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    if (event === 'translation') auditData.translation = data.text ?? ''
+    else if (event === 'backtranslation') auditData.backTranslation = data.text ?? ''
+    else if (event === 'verdict') { auditData.score = data.score ?? null; auditData.issues = data.issues ?? []; auditData.summary = data.summary ?? '' }
+    else if (event === 'error') auditData.hadError = true
   }
 
   // Stop paying for model calls the moment the client goes away.
   const controller = new AbortController()
   res.on('close', () => controller.abort())
 
+  const normalizedMode = mode === 'direct' ? 'direct' : 'refined'
   try {
     await runExchange({
       text: text.trim(),
       sourceLang,
       targetLang,
-      mode: mode === 'direct' ? 'direct' : 'refined',
+      mode: normalizedMode,
       context: sanitizeContext(context),
+      specialty: typeof specialty === 'string' ? specialty : undefined,
       send,
       signal: controller.signal,
     })
     send('done', {})
+    appendLog({
+      id: exchangeId ?? null,
+      ts: new Date().toISOString(),
+      sourceLang,
+      targetLang,
+      mode: normalizedMode,
+      original: text.trim(),
+      translation: auditData.translation,
+      backTranslation: auditData.backTranslation,
+      score: auditData.score,
+      issues: auditData.issues,
+      summary: auditData.summary,
+      status: auditData.hadError ? 'error' : (auditData.score !== null && auditData.score >= CONFIDENCE_THRESHOLD ? 'auto' : 'needs_confirmation'),
+      overrideAction: null,
+    })
   } catch (err) {
     if (controller.signal.aborted) {
       console.log('[pipeline] client disconnected — aborted')
     } else {
       console.error('[pipeline]', err)
       send('error', { message: err instanceof Error ? err.message : 'The translation pipeline failed.' })
+      appendLog({
+        id: exchangeId ?? null,
+        ts: new Date().toISOString(),
+        sourceLang,
+        targetLang,
+        mode: normalizedMode,
+        original: text.trim(),
+        translation: auditData.translation,
+        backTranslation: auditData.backTranslation,
+        score: null,
+        issues: [],
+        summary: '',
+        status: 'error',
+        overrideAction: null,
+      })
     }
   } finally {
     res.end()
   }
+})
+
+app.post('/api/exchange-action', (req, res) => {
+  const { id, action } = req.body ?? {}
+  if (typeof id !== 'string' || !id || (action !== 'confirmed' && action !== 'rejected')) {
+    return res.status(400).json({ error: 'Invalid action request.' })
+  }
+  appendLog({ id, ts: new Date().toISOString(), type: 'override', action })
+  res.json({ ok: true })
 })
 
 app.post('/api/suggest', async (req, res) => {
@@ -225,6 +288,14 @@ app.post('/api/tts', async (req, res) => {
     }
   }
 })
+
+// Human-translator escalation is optional: a db failure disables it, never the translate pipeline.
+try {
+  const { registerEscalationRoutes } = await import('./escalations.mjs')
+  registerEscalationRoutes(app)
+} catch (err) {
+  console.error('[escalations] failed to initialize — feature disabled:', err)
+}
 
 const port = Number(process.env.API_PORT) || 3001
 app.listen(port, () => {
