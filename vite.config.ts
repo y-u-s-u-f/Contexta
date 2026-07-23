@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     port: Number(process.env.PORT) || 5173,
     strictPort: true,
+    allowedHosts: true,
     proxy: {
       '/api': process.env.VITE_API_TARGET || 'http://localhost:3001',
     },

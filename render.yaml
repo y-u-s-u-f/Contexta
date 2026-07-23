@@ -1,0 +1,25 @@
+# Render Blueprint for Contexta Health
+# Docs: https://render.com/docs/blueprint-spec
+# On first deploy Render reads this file and provisions the service below.
+# Secret values (sync: false) are entered once in the Render dashboard, never committed.
+services:
+  - type: web
+    name: contexta
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: CONTEXTA_BIOONTOLOGY_KEY
+        sync: false
+      - key: CONTEXTA_ICD_CLIENT_ID
+        sync: false
+      - key: CONTEXTA_ICD_CLIENT_SECRET
+        sync: false

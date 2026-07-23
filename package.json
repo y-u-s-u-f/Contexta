@@ -8,6 +8,7 @@
     "dev:api": "node server/index.mjs",
     "dev:web": "vite",
     "build": "tsc --noEmit && vite build",
+    "start": "node server/index.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

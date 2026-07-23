@@ -46,6 +46,15 @@ const app = express()
 // Audio clips arrive base64-encoded in the JSON body, so the limit is generous.
 app.use(express.json({ limit: '25mb' }))
 
+// In production (single-service deploy, e.g. Render) the built frontend is
+// served from this same Express process so the SPA and API share one origin.
+// dev keeps using Vite on a separate port (this block is a no-op there).
+const DIST_DIR = path.join(fileURLToPath(new URL('.', import.meta.url)), '..', 'dist')
+const SERVE_STATIC = process.env.NODE_ENV === 'production' && fs.existsSync(DIST_DIR)
+if (SERVE_STATIC) {
+  app.use(express.static(DIST_DIR))
+}
+
 app.get('/api/health', (_req, res) => {
   res.json({ ok: Boolean(process.env.OPENROUTER_API_KEY), models: MODELS })
 })
@@ -297,8 +306,17 @@ try {
   console.error('[escalations] failed to initialize — feature disabled:', err)
 }
 
-const port = Number(process.env.API_PORT) || 3001
+// SPA fallback: any non-API GET returns index.html so client-side routing works.
+// Registered last (after all /api routes) and only when serving the built app.
+if (SERVE_STATIC) {
+  app.get(/^(?!\/api\/).*/, (_req, res) => {
+    res.sendFile(path.join(DIST_DIR, 'index.html'))
+  })
+}
+
+const port = Number(process.env.PORT) || Number(process.env.API_PORT) || 3001
 app.listen(port, () => {
   console.log(`Contexta API listening on http://localhost:${port}`)
+  if (SERVE_STATIC) console.log('Serving built frontend from dist/ (production mode)')
   if (!process.env.OPENROUTER_API_KEY) console.warn('WARNING: OPENROUTER_API_KEY is missing — translations will fail.')
 })
