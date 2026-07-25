@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Anchor, Exchange } from '../lib/types'
 import { CONFIDENCE_THRESHOLD, SPEAKER_META } from '../lib/types'
 import type { EscalationTrigger } from '../lib/api'
@@ -9,6 +9,8 @@ import ConfirmationCard from './ConfirmationCard'
 interface Props {
   exchange: Exchange
   playing: boolean
+  // Brief attention cue when a human-verified correction has just landed.
+  highlight?: boolean
   onConfirm: () => void
   onDiscard: () => void
   onRetry: () => void
@@ -18,8 +20,8 @@ interface Props {
 
 const STAGE_LABEL: Record<string, string> = {
   translating: 'Translating…',
-  backtranslating: 'Back-translating to verify…',
-  verifying: 'Scoring meaning survival…',
+  backtranslating: 'Verifying meaning (back-translation)…',
+  verifying: 'Verifying meaning…',
 }
 
 // Issue taxonomy: maps type string → human label + severity tier
@@ -90,7 +92,7 @@ function mmss(seconds: number): string {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }
 
-export default function MessageBubble({ exchange: ex, playing, onConfirm, onDiscard, onRetry, onPlayToggle, onEscalate }: Props) {
+export default function MessageBubble({ exchange: ex, playing, highlight, onConfirm, onDiscard, onRetry, onPlayToggle, onEscalate }: Props) {
   const [showDetails, setShowDetails] = useState(false)
   const [openAnchor, setOpenAnchor] = useState<string | null>(null)
   const [showAudio, setShowAudio] = useState(false)
@@ -101,13 +103,46 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
   const rejected = ex.status === 'rejected'
   const gated = ex.status === 'needs_confirmation'
   const escalated = ex.status === 'escalated'
+  const escPhase = ex.escalation?.phase
+  // Once the review window elapses (timed_out), we stop hiding the machine translation
+  // so the patient isn't left staring at a blur indefinitely.
+  const escalatedTimedOut = escalated && escPhase === 'timed_out'
   // An escalated translation that never cleared the automatic threshold stays hidden
-  // while the human translator works; one that was auto-delivered remains readable.
-  const escalatedHidden = escalated && (ex.score === null || ex.score < CONFIDENCE_THRESHOLD)
+  // while the human translator works; one that was auto-delivered remains readable, and
+  // a timed-out review reveals the machine translation as a clearly-badged fallback.
+  const escalatedHidden = escalated && !escalatedTimedOut && (ex.score === null || ex.score < CONFIDENCE_THRESHOLD)
   // Text the verification chain never cleared stays hidden: gated, errored (verification
   // never completed), and discarded translations must not be readable by the patient.
   const hidden = gated || rejected || ex.status === 'error' || escalatedHidden
   const time = new Date(ex.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+  // Medication-trust surfacing: advisory metadata from the server (never gates). Present
+  // whenever the detector found a drug name on either side, or routing flagged pharmacy terms.
+  const meds = ex.medications
+  const pharmacyRouting = ex.routing?.reasons.includes('pharmacy_terms') ?? false
+  const hasMeds = (meds?.detected.length ?? 0) > 0 || pharmacyRouting
+  // Deduped list of detected drugs (source + translation sides collapsed by matched text).
+  const medList: { term: string; generic: string; isBrand: boolean }[] = []
+  if (meds) {
+    const seen = new Set<string>()
+    for (const d of meds.detected) {
+      const key = d.term.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      medList.push({ term: d.term, generic: d.generic, isBrand: d.isBrand })
+    }
+  }
+
+  // When medications are present, expand the back-translation disclosure by default the first
+  // time the exchange settles, so the clinician can eyeball the round-trip without hunting for
+  // the chevron. Only auto-opens once — the user stays free to collapse it afterward.
+  const autoOpenedRef = useRef(false)
+  useEffect(() => {
+    if (settled && hasMeds && !autoOpenedRef.current) {
+      autoOpenedRef.current = true
+      setShowDetails(true)
+    }
+  }, [settled, hasMeds])
 
   const accentText = isClinician ? 'text-teal-700 dark:text-teal-400' : 'text-indigo-600 dark:text-indigo-400'
   const accentBg = isClinician ? 'bg-teal-700' : 'bg-indigo-600'
@@ -159,7 +194,9 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
       <div
         className={`w-full max-w-[600px] rounded-2xl bg-white px-4 py-3.5 ring-1 ring-slate-900/5 shadow-[0_1px_2px_rgba(2,32,41,0.05),0_10px_28px_-14px_rgba(2,32,41,0.18)] sm:w-[85%] dark:bg-slate-800 dark:ring-white/10 dark:shadow-[0_1px_2px_rgba(0,0,0,0.25),0_10px_28px_-14px_rgba(0,0,0,0.5)] ${
           isClinician ? 'rounded-tl-md' : 'rounded-tr-md'
-        } ${rejected ? 'opacity-55' : ''}`}
+        } ${rejected ? 'opacity-55' : ''} ${
+          highlight ? 'ring-2 ring-sky-400/70 transition-shadow dark:ring-sky-400/60' : 'transition-shadow'
+        }`}
       >
         {/* Speaker + time */}
         <div className="mb-1.5 flex items-center gap-1.5">
@@ -221,8 +258,10 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
           <span className="h-px flex-1 bg-slate-100 dark:bg-slate-700" />
         </div>
 
-        {/* Translation (what the other person reads) */}
-        <div className="relative">
+        {/* Translation (what the other person reads). The forward translation streams in and
+            stays readable immediately; while the verification chain runs we mark it provisional
+            with a subtle accent border that settles away once the verdict lands. */}
+        <div className={`relative ${pending && ex.translation ? 'rounded-r-md border-l-2 border-teal-300/70 pl-2.5 transition-all dark:border-teal-500/40' : ''}`}>
           <p
             className={`text-[16.5px] leading-relaxed font-[450] text-ink ${
               ex.status === 'translating' && ex.translation ? 'streaming-caret' : ''
@@ -253,6 +292,50 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
             </div>
           )}
         </div>
+
+        {/* Medication-trust strip — advisory only, never gates. Shown for every readable
+            (delivered) message so the clinician can verify drug-name fidelity; gated messages
+            surface the same signal through the ConfirmationCard's routing block instead. */}
+        {hasMeds && !hidden && (
+          <div className="mt-2.5 rounded-xl bg-amber-50/70 px-3 py-2 ring-1 ring-amber-200/70 dark:bg-amber-500/10 dark:ring-amber-500/25">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M10.5 20.5 3.5 13.5a5 5 0 0 1 7-7l7 7a5 5 0 0 1-7 7Z" />
+                <path d="m8.5 8.5 7 7" />
+              </svg>
+              Contains medication terms — please verify
+            </div>
+            {medList.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {medList.map((m, i) => (
+                  <span
+                    key={i}
+                    className="inline-flex items-center rounded-full bg-white/70 px-2 py-0.5 text-[10.5px] font-medium text-amber-900 ring-1 ring-amber-200/80 dark:bg-slate-800/60 dark:text-amber-200 dark:ring-amber-500/25"
+                    title={m.isBrand ? `Brand name — generic: ${m.generic}` : 'Detected medication'}
+                  >
+                    {m.isBrand ? `${m.term} → ${m.generic}` : m.term}
+                  </span>
+                ))}
+              </div>
+            )}
+            {meds && meds.flags.length > 0 && (
+              <div className="mt-2 space-y-1.5">
+                {meds.flags.map((f, i) => (
+                  <p key={i} className="flex gap-1.5 text-[10.5px] leading-snug text-amber-800/90 dark:text-amber-300/90">
+                    <span className="mt-px shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[8.5px] font-bold tracking-wide uppercase text-amber-700 ring-1 ring-amber-300/60 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
+                      {f.type === 'brand' ? 'Brand' : 'Check'}
+                    </span>
+                    <span>
+                      {f.type === 'brand'
+                        ? `"${f.term}" is a brand name — brand names vary by region; the generic is ${f.generic}.`
+                        : `Couldn't automatically match "${f.term}" (${f.generic}) in the translation — please double-check.`}
+                    </span>
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* MeSH anchor chips */}
         {ex.anchors.length > 0 && !rejected && (
@@ -325,15 +408,65 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
           </div>
         )}
 
-        {escalated && (
-          <div role="status" aria-live="polite" className="mt-2.5 flex items-center gap-2.5">
-            <AccuracyBadge score={ex.score} size={34} variant="escalated" />
-            <div className="leading-tight">
-              <p className="text-[11.5px] font-bold text-sky-700 dark:text-sky-400">Waiting for human translator…</p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">sent for professional review</p>
+        {escalated && (() => {
+          const online = ex.escalation?.translatorsOnline ?? 0
+          const position = ex.escalation?.position ?? null
+          const onlineLabel = online === 1 ? '1 translator online' : `${online} translators online`
+          const claimedBy = ex.escalation?.claimedByName
+
+          if (escalatedTimedOut) {
+            return (
+              <div role="status" aria-live="polite" className="mt-2.5 flex items-center gap-2.5">
+                <AccuracyBadge score={ex.score} size={34} />
+                <div className="leading-tight">
+                  <p className="text-[11.5px] font-bold text-amber-700 dark:text-amber-400">Machine translation — human review timed out</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">A translator may still correct this later.</p>
+                </div>
+              </div>
+            )
+          }
+
+          if (escPhase === 'claimed') {
+            return (
+              <div role="status" aria-live="polite" className="mt-2.5 flex items-center gap-2.5">
+                <AccuracyBadge score={ex.score} size={34} variant="escalated" />
+                <div className="leading-tight">
+                  <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-sky-700 dark:text-sky-400">
+                    {claimedBy ? `${claimedBy} is reviewing…` : 'A translator is reviewing…'}
+                    <span className="flex gap-0.5" aria-hidden>
+                      <span className="thinking-dot h-1 w-1 rounded-full bg-sky-500 dark:bg-sky-400" />
+                      <span className="thinking-dot h-1 w-1 rounded-full bg-sky-500 dark:bg-sky-400" />
+                      <span className="thinking-dot h-1 w-1 rounded-full bg-sky-500 dark:bg-sky-400" />
+                    </span>
+                  </p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Professional human review in progress</p>
+                </div>
+              </div>
+            )
+          }
+
+          // queued (default)
+          return (
+            <div role="status" aria-live="polite" className="mt-2.5 flex items-center gap-2.5">
+              <AccuracyBadge score={ex.score} size={34} variant="escalated" />
+              <div className="leading-tight">
+                <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-sky-700 dark:text-sky-400">
+                  In queue for human translator
+                  <span className="flex gap-0.5" aria-hidden>
+                    <span className="thinking-dot h-1 w-1 rounded-full bg-sky-500 dark:bg-sky-400" />
+                    <span className="thinking-dot h-1 w-1 rounded-full bg-sky-500 dark:bg-sky-400" />
+                    <span className="thinking-dot h-1 w-1 rounded-full bg-sky-500 dark:bg-sky-400" />
+                  </span>
+                </p>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">
+                  {online === 0
+                    ? 'No translator online yet — your request is queued'
+                    : `${position ? `#${position} in queue · ` : ''}${onlineLabel}`}
+                </p>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         {settled && (
           <div role="status" aria-live="polite" className="mt-2.5 flex items-center gap-2.5">
@@ -343,9 +476,9 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
                 <>
                   {/* Borderline (90-94) auto-deliveries echo the amber gauge tier instead of green */}
                   <p className={`text-[11.5px] font-bold ${ex.score !== null && ex.score >= 95 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
-                    Meaning verified
+                    Meaning cross-checked
                   </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">independent back-translation check</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">independent back-translation</p>
                 </>
               ) : humanVerified ? (
                 <>
@@ -357,6 +490,15 @@ export default function MessageBubble({ exchange: ex, playing, onConfirm, onDisc
                   <p className="text-[11.5px] font-bold text-amber-700 dark:text-amber-400">Clinician-confirmed</p>
                   <p className="text-[10px] text-slate-500 dark:text-slate-400">reviewed and approved manually</p>
                 </>
+              )}
+              {hasMeds && (
+                <p className="mt-0.5 flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400">
+                  <svg viewBox="0 0 24 24" className="h-2.5 w-2.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="M10.5 20.5 3.5 13.5a5 5 0 0 1 7-7l7 7a5 5 0 0 1-7 7Z" />
+                    <path d="m8.5 8.5 7 7" />
+                  </svg>
+                  Medication names — please confirm
+                </p>
               )}
             </div>
             <div className="ml-auto flex items-center gap-1">

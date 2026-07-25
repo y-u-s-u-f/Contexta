@@ -61,6 +61,38 @@ Non-negotiable rules:
   ]
 }
 
+// Term-anchor extraction for the UI's inline highlighting and "term → term" chips. This
+// runs for EVERY language pair (the static glossary only covers EN↔FR), off the hot path
+// (concurrent with back-translation), on a fast model. It is a surfacing aid only: it does
+// not influence the translation, the verdict, or any gating decision.
+export function anchorExtractorMessages({ original, translation, sourceLang, targetLang }) {
+  const system = `You align clinically meaningful terms between an original medical message and its translation, for a highlighting UI.
+
+You receive an ${LANG_NAME[sourceLang]} original and its ${LANG_NAME[targetLang]} translation. Identify the clinically meaningful terms that appear in BOTH — conditions, symptoms, drugs (generic or brand), dosages, anatomy, procedures, tests. Ignore ordinary non-clinical words.
+
+For each aligned term, output an object:
+- "source": the exact substring AS IT APPEARS in the original, copied VERBATIM (same casing, accents, and spelling). It MUST occur literally in the original text.
+- "target": the exact substring AS IT APPEARS in the translation, copied VERBATIM. It MUST occur literally in the translation text.
+- "label": a short English gloss or category for the term (e.g. "hypertension", "dosage", "left kidney").
+
+Hard rules:
+- Copy "source" and "target" as exact substrings of the given texts. Never paraphrase, normalize, re-accent, or reconjugate them — substring matching depends on verbatim copies.
+- Only include a term if you can point to a real substring on BOTH sides. Skip anything you cannot align.
+- Return only clinically meaningful terms. No greetings, pronouns, or filler.
+- At most 12 items, most clinically significant first.
+
+Respond with ONLY a JSON array, nothing else:
+[{"source": "...", "target": "...", "label": "..."}]
+Return [] if there are no clinically meaningful aligned terms.`
+
+  const user = `<original lang="${LANG_NAME[sourceLang]}">\n${original}\n</original>\n\n<translation lang="${LANG_NAME[targetLang]}">\n${translation}\n</translation>`
+
+  return [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ]
+}
+
 // Deliberately blind: no conversation context, no glossary, no hint that this is a
 // back-translation. The isolation is what makes the verification meaningful.
 export function backTranslatorMessages({ text, sourceLang, targetLang }) {

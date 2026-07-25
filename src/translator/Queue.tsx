@@ -47,7 +47,7 @@ export default function Queue({ token, translator, onClaim, onAuthExpired }: Pro
       if (!alive) return
       setEscalations((prev) => {
         const next = new Map(prev)
-        if (type === 'escalation_resolved' || esc.status === 'resolved' || esc.status === 'cancelled') next.delete(esc.id)
+        if (type === 'escalation_resolved' || esc.status === 'resolved') next.delete(esc.id)
         else next.set(esc.id, esc)
         return next
       })

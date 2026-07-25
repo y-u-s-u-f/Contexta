@@ -48,18 +48,67 @@ export interface Routing {
   suspectSpans: SuspectSpan[]
 }
 
+// Medication pinning surfaced by the server pipeline (advisory metadata only — never gates
+// a translation). Mirrors server/pipeline.mjs buildMedicationsPayload().
+export interface MedicationDetection {
+  term: string
+  generic: string
+  isBrand: boolean
+  side: 'source' | 'translation'
+}
+
+export interface MedicationFlag {
+  type: 'brand' | 'possible_mismatch'
+  term: string
+  generic: string
+  side: 'source' | 'translation'
+  soft?: boolean
+  note: string
+}
+
+export interface Medications {
+  detected: MedicationDetection[]
+  flags: MedicationFlag[]
+  note: string | null
+}
+
 export interface Escalation {
   id: number
   exchange: Exchange
   sourceLang: Lang
   targetLang: Lang
   trigger: string
-  status: 'open' | 'claimed' | 'resolved' | 'cancelled'
+  status: 'open' | 'claimed' | 'resolved' | 'timed_out'
   claimedBy: number | null
   correctedTranslation: string | null
   editedSpans: SuspectSpan[] | null
   createdAt: number
   resolvedAt: number | null
+  // Live queue/presence metadata added by the server (withMeta). Additive — present
+  // on POST /api/escalations responses and on SSE escalation objects.
+  position?: number | null
+  translatorsOnline?: number
+  claimedByName?: string | null
+}
+
+// Phase of a human-review handoff, tracked client-side on the escalated Exchange so
+// the bubble can show queue progress instead of a static "waiting" message.
+//   queued    — open in the queue, no translator has claimed it yet
+//   claimed   — a named translator is actively reviewing
+//   timed_out — exceeded the review window; machine translation is revealed as a
+//               fallback, but a late resolution can still upgrade the bubble
+//   resolved  — a human-verified correction has replaced the translation
+export type EscalationPhase = 'queued' | 'claimed' | 'timed_out' | 'resolved'
+
+export interface EscalationProgress {
+  id: number
+  phase: EscalationPhase
+  position?: number | null
+  translatorsOnline?: number
+  claimedByName?: string | null
+  // When the handoff was requested (client clock), for the belt-and-suspenders
+  // client-side timeout fallback in case the SSE escalation_timeout is missed.
+  escalatedAt?: number
 }
 
 export interface Exchange {
@@ -76,7 +125,11 @@ export interface Exchange {
   anchors: Anchor[]
   enrichment?: TerminologyEnrichment
   routing?: Routing
+  medications?: Medications
   humanCorrection?: string
+  // Human-review handoff progress, present once an exchange is escalated. Drives the
+  // phase-aware waiting UI on the bubble; cleared/normalized on resolve + persistence.
+  escalation?: EscalationProgress
   status: ExchangeStatus
   mode: Mode
   error?: string
@@ -94,6 +147,34 @@ export interface ContextEntry {
   sourceLang: Lang
   original: string
 }
+
+// --- Named conversation persistence (opt-in server storage) ---
+// Mirrors server/conversations.mjs (camelCase). `title`, `specialty`, `mode` may be
+// null server-side (created without them / normalized away).
+export interface Conversation {
+  id: number
+  createdAt: number
+  updatedAt: number
+  title: string | null
+  clinicianLang: Lang
+  patientLang: Lang
+  specialty: string | null
+  mode: Mode | null
+}
+
+// GET /api/conversations list row — adds the cheap SQL-computed summary fields.
+export interface ConversationListItem extends Conversation {
+  exchangeCount: number
+  preview: string | null
+}
+
+// GET /api/conversations/:id — full record with ordered exchanges.
+export interface ConversationDetail extends Conversation {
+  exchanges: Exchange[]
+}
+
+// Autosave indicator state for the current (server-linked) conversation.
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
 export interface HistoryEntry {
   speaker: Speaker

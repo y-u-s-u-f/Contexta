@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react'
 import type { Exchange } from '../lib/types'
 import { langNative, dirOf } from '../lib/languages'
+import { fetchPresence } from '../lib/api'
 import { scoreColor } from './AccuracyBadge'
 
 // Issue taxonomy — mirrors MessageBubble's issueInfo/issueBadgeCls
@@ -41,6 +43,21 @@ export default function ConfirmationCard({ exchange, onConfirm, onDiscard, onEsc
   const { score, issues, summary } = exchange
   const sourceLabel = langNative(exchange.sourceLang)
   const targetLabel = langNative(exchange.targetLang)
+
+  // Honest pre-check: how many translators are online for this pair right now, so the
+  // escalate CTA doesn't imply instant help when the queue is empty. null = still loading.
+  const [online, setOnline] = useState<number | null>(null)
+  const recommended = exchange.routing?.recommended
+  useEffect(() => {
+    if (!recommended) return
+    let alive = true
+    fetchPresence(exchange.sourceLang, exchange.targetLang).then((n) => {
+      if (alive) setOnline(n)
+    })
+    return () => {
+      alive = false
+    }
+  }, [recommended, exchange.sourceLang, exchange.targetLang])
 
   return (
     <div role="alert" className="mt-3 overflow-hidden rounded-xl border border-amber-300/80 bg-amber-50/90 dark:border-amber-500/40 dark:bg-amber-500/10">
@@ -150,6 +167,13 @@ export default function ConfirmationCard({ exchange, onConfirm, onDiscard, onEsc
             <p className="text-[11px] text-sky-800/80 dark:text-sky-300/80">
               {exchange.routing.reasons.map((r) => ROUTING_REASON_LABEL[r] ?? r).join(' · ') || 'Flagged by the routing check'}
             </p>
+            {online !== null && (
+              <p className="mt-0.5 text-[10.5px] font-medium text-sky-700/80 dark:text-sky-300/70">
+                {online === 0
+                  ? 'No translator online right now — your request will be queued.'
+                  : `${online === 1 ? '1 translator' : `${online} translators`} online now`}
+              </p>
+            )}
           </div>
           <button
             type="button"

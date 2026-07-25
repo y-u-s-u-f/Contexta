@@ -9,6 +9,10 @@ fs.mkdirSync(DATA_DIR, { recursive: true })
 
 export const db = new Database(path.join(DATA_DIR, 'contexta.db'))
 db.pragma('journal_mode = WAL')
+// Enforce ON DELETE CASCADE for conversation_exchanges. SQLite requires this be
+// set per-connection; it is off by default. Existing tables have no FKs, so this
+// is safe/additive.
+db.pragma('foreign_keys = ON')
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS translators (
@@ -35,6 +39,34 @@ db.exec(`
     translator_id INTEGER,
     created_at INTEGER
   );
+`)
+
+// --- Conversation persistence (additive; see server/conversations.mjs) ---
+// Server-side storage of clinician<->patient conversations. Saving is opt-in from
+// the client. This is PHI — hard delete + retention sweep are supported.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS conversations (
+    id INTEGER PRIMARY KEY,
+    created_at INTEGER,
+    updated_at INTEGER,
+    title TEXT,
+    clinician_lang TEXT,
+    patient_lang TEXT,
+    specialty TEXT,
+    mode TEXT
+  );
+  CREATE TABLE IF NOT EXISTS conversation_exchanges (
+    id INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    exchange_key TEXT,
+    position INTEGER,
+    exchange_json TEXT,
+    created_at INTEGER,
+    updated_at INTEGER,
+    UNIQUE (conversation_id, exchange_key)
+  );
+  CREATE INDEX IF NOT EXISTS idx_conv_exchanges_conv ON conversation_exchanges (conversation_id, position);
+  CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations (updated_at DESC);
 `)
 
 function hashPin(pin) {

@@ -43,8 +43,22 @@ function pcmToWav(pcm, rate) {
 }
 
 const app = express()
-// Audio clips arrive base64-encoded in the JSON body, so the limit is generous.
-app.use(express.json({ limit: '25mb' }))
+
+// Conversation persistence is registered BEFORE the global 1mb express.json below
+// so its route-scoped 5mb parser handles full-conversation autosaves; those
+// requests are fully served by this router and never fall through to the smaller
+// global limit. Guarded like escalations: a DB failure disables persistence
+// without taking down the translate pipeline.
+try {
+  const { registerConversationRoutes } = await import('./conversations.mjs')
+  registerConversationRoutes(app)
+} catch (err) {
+  console.error('[conversations] failed to initialize — feature disabled:', err)
+}
+
+// Text-only JSON payloads (translate/suggest/actions). Audio no longer travels as
+// base64 JSON — it POSTs as raw binary to /api/transcribe — so this stays small.
+app.use(express.json({ limit: '1mb' }))
 
 // In production (single-service deploy, e.g. Render) the built frontend is
 // served from this same Express process so the SPA and API share one origin.
@@ -224,12 +238,17 @@ app.post('/api/suggest', async (req, res) => {
 
 const STT_FORMATS = ['webm', 'ogg', 'mp3', 'wav', 'm4a', 'flac', 'aac']
 
-app.post('/api/transcribe', async (req, res) => {
-  const { audio, format, lang } = req.body ?? {}
+// Audio arrives as a raw binary body (audio/*) with metadata in query params. The client
+// downsamples to 16kHz mono WAV first, so bodies are small; the base64 leg OpenRouter
+// requires happens here, server-side, on the buffer we receive.
+app.post('/api/transcribe', express.raw({ type: 'audio/*', limit: '10mb' }), async (req, res) => {
+  const format = req.query.format
+  const lang = req.query.lang
+  const audio = req.body
   if (
-    typeof audio !== 'string' ||
-    !audio ||
-    audio.length > 25_000_000 ||
+    !Buffer.isBuffer(audio) ||
+    audio.length === 0 ||
+    typeof format !== 'string' ||
     !STT_FORMATS.includes(format) ||
     !SUPPORTED.has(lang)
   ) {
@@ -245,7 +264,7 @@ app.post('/api/transcribe', async (req, res) => {
   try {
     const text = await transcribe({
       model: MODELS.stt,
-      audioBase64: audio,
+      audioBase64: audio.toString('base64'),
       format,
       language: whisperCode(lang),
       signal: controller.signal,
@@ -254,6 +273,9 @@ app.post('/api/transcribe', async (req, res) => {
   } catch (err) {
     if (controller.signal.aborted) {
       console.log('[transcribe] client disconnected — aborted')
+    } else if (err?.timeout) {
+      console.error('[transcribe] timed out', err)
+      res.status(504).json({ error: 'Transcription timed out. Please try again.' })
     } else {
       console.error('[transcribe]', err)
       res.status(502).json({ error: err instanceof Error ? err.message : 'Transcription failed.' })
@@ -291,6 +313,9 @@ app.post('/api/tts', async (req, res) => {
   } catch (err) {
     if (controller.signal.aborted) {
       console.log('[tts] client disconnected — aborted')
+    } else if (err?.timeout) {
+      console.error('[tts] timed out', err)
+      res.status(504).json({ error: 'Speech synthesis timed out. Please try again.' })
     } else {
       console.error('[tts]', err)
       res.status(502).json({ error: err instanceof Error ? err.message : 'Speech synthesis failed.' })

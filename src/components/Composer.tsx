@@ -7,10 +7,12 @@ import type { TranscriptAudio } from '../lib/speech'
 interface Props {
   speaker: Speaker
   onSpeakerChange: (s: Speaker) => void
-  sourceLang: Lang
-  targetLang: Lang
-  onSourceLangChange: (l: Lang) => void
-  onTargetLangChange: (l: Lang) => void
+  // Language selectors are anchored to roles, not to translation direction: the clinician's
+  // language is always the left dropdown, the patient's always the right.
+  clinicianLang: Lang
+  patientLang: Lang
+  onClinicianLangChange: (l: Lang) => void
+  onPatientLangChange: (l: Lang) => void
   onSwap: () => void
   draft: string
   onDraftChange: (d: string) => void
@@ -21,16 +23,19 @@ interface Props {
 export default function Composer({
   speaker,
   onSpeakerChange,
-  sourceLang,
-  targetLang,
-  onSourceLangChange,
-  onTargetLangChange,
+  clinicianLang,
+  patientLang,
+  onClinicianLangChange,
+  onPatientLangChange,
   onSwap,
   draft,
   onDraftChange,
   busy,
   onSend,
 }: Props) {
+  // Source language for the active speaker — derived from the role-anchored langs. Drives
+  // dictation language, the textarea's lang/dir, and the placeholder.
+  const sourceLang = speaker === 'clinician' ? clinicianLang : patientLang
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const draftBeforeMicRef = useRef('')
   const prevSourceLangRef = useRef(sourceLang)
@@ -92,26 +97,31 @@ export default function Composer({
   return (
     <footer className="sticky bottom-0 z-20 border-t border-slate-900/5 bg-white/75 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/75">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2.5 px-4 pt-3 pb-2.5">
-        {/* Language pair */}
-        <div className="flex items-center gap-2" role="group" aria-label="Language pair">
-          <select
-            value={sourceLang}
-            onChange={(e) => onSourceLangChange(e.target.value as Lang)}
-            aria-label="Source language"
-            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-teal-600/40 dark:bg-white/10 dark:text-slate-200"
-          >
-            {LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code} disabled={l.code === targetLang}>
-                {l.native}
-              </option>
-            ))}
-          </select>
+        {/* Language pair — anchored to roles: clinician left, patient right */}
+        <div className="flex items-end gap-2" role="group" aria-label="Language pair">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="px-1 text-[10px] font-bold tracking-wide text-teal-700 uppercase dark:text-teal-400">
+              Clinician speaks
+            </span>
+            <select
+              value={clinicianLang}
+              onChange={(e) => onClinicianLangChange(e.target.value as Lang)}
+              aria-label="Clinician language"
+              className="min-w-0 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-teal-600/40 dark:bg-white/10 dark:text-slate-200"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code} disabled={l.code === patientLang}>
+                  {l.native}
+                </option>
+              ))}
+            </select>
+          </div>
           <button
             type="button"
             onClick={onSwap}
-            title="Swap languages"
-            aria-label="Swap languages"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900/5 text-slate-500 transition hover:text-slate-700 dark:bg-white/10 dark:text-slate-400 dark:hover:text-slate-200"
+            title="Swap the two roles' languages"
+            aria-label="Swap the two roles' languages"
+            className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900/5 text-slate-500 transition hover:text-slate-700 dark:bg-white/10 dark:text-slate-400 dark:hover:text-slate-200"
           >
             <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M7 4 3 8l4 4" />
@@ -120,18 +130,23 @@ export default function Composer({
               <path d="M21 16H7" />
             </svg>
           </button>
-          <select
-            value={targetLang}
-            onChange={(e) => onTargetLangChange(e.target.value as Lang)}
-            aria-label="Target language"
-            className="min-w-0 flex-1 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-indigo-600/40 dark:bg-white/10 dark:text-slate-200"
-          >
-            {LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code} disabled={l.code === sourceLang}>
-                {l.native}
-              </option>
-            ))}
-          </select>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="px-1 text-right text-[10px] font-bold tracking-wide text-indigo-600 uppercase dark:text-indigo-400">
+              Patient speaks
+            </span>
+            <select
+              value={patientLang}
+              onChange={(e) => onPatientLangChange(e.target.value as Lang)}
+              aria-label="Patient language"
+              className="min-w-0 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-indigo-600/40 dark:bg-white/10 dark:text-slate-200"
+            >
+              {LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code} disabled={l.code === clinicianLang}>
+                  {l.native}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Who is speaking */}
@@ -164,7 +179,7 @@ export default function Composer({
                 <span className="text-left leading-tight">
                   <span className="block text-[13px] font-bold">{s === 'clinician' ? 'Clinician' : 'Patient'}</span>
                   <span className="block text-[10px] opacity-75">
-                    {s === speaker ? langNative(sourceLang) : langNative(targetLang)}
+                    {langNative(s === 'clinician' ? clinicianLang : patientLang)}
                   </span>
                 </span>
               </button>
@@ -257,7 +272,7 @@ export default function Composer({
           </p>
         ) : (
           <p className="pb-0.5 text-center text-[10.5px] text-slate-500 dark:text-slate-400">
-            Contexta translates — it never diagnoses. Every phrase is verified by an independent back-translation.
+            Contexta translates — it never diagnoses. Every phrase is cross-checked by an independent back-translation.
           </p>
         )}
       </div>

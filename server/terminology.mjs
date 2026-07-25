@@ -26,7 +26,7 @@ const BIOPORTAL_SEARCH = 'https://data.bioontology.org/search'
 const WHO_TOKEN_URL = 'https://icdaccessmanagement.who.int/connect/token'
 const WHO_ICD10_RELEASE = 'https://id.who.int/icd/release/10/2019'
 
-const NET_TIMEOUT_MS = 4000 // enrichment sits in the hot path; never let it stall a translation
+const NET_TIMEOUT_MS = Number(process.env.CONTEXTA_NET_TIMEOUT_MS) || 2000 // enrichment sits in the hot path; never let it stall a translation
 const MAX_SNOMED_QUERIES = 8 // cap network fan-out per message
 
 // --- tiny LRU (insertion-ordered Map: delete+set on hit, evict oldest on overflow) ----
@@ -348,8 +348,13 @@ export async function enrichMessage(text, specialty = null) {
     if (scope) {
       const re = SPECIALTY_RE.get(scope)
       const inScope = candidates.filter((p) => re.test(p))
-      snomed = await resolveSnomed(lowerText, inScope)
-      if (snomed.length === 0) snomed = await resolveSnomed(lowerText, candidates)
+      // Single network pass only: previously a scoped miss re-queried the FULL candidate
+      // set, doubling wall-clock latency in the hot path. Now we fall back to the full set
+      // only when the specialty filter left nothing to query (zero network cost so far),
+      // so recall is preserved without ever paying for two fan-outs.
+      snomed = inScope.length
+        ? await resolveSnomed(lowerText, inScope)
+        : await resolveSnomed(lowerText, candidates)
     } else {
       snomed = await resolveSnomed(lowerText, candidates)
     }

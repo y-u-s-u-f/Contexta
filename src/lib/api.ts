@@ -1,4 +1,4 @@
-import type { Anchor, ContextEntry, Escalation, Exchange, Issue, Lang, Mode, Routing, TerminologyEnrichment } from './types'
+import type { Anchor, Conversation, ConversationDetail, ConversationListItem, ContextEntry, Escalation, Exchange, Issue, Lang, Medications, Mode, Routing, TerminologyEnrichment } from './types'
 
 export interface TranslateRequest {
   id?: string
@@ -25,6 +25,7 @@ export interface StreamHandlers {
   onBackTranslation?: (text: string) => void
   onVerdict?: (verdict: Verdict) => void
   onRouting?: (routing: Routing) => void
+  onMedications?: (medications: Medications) => void
   onError?: (message: string) => void
 }
 
@@ -112,6 +113,13 @@ export async function streamTranslate(req: TranslateRequest, handlers: StreamHan
           suspectSpans: Array.isArray(data.suspectSpans) ? data.suspectSpans : [],
         })
         break
+      case 'medications':
+        handlers.onMedications?.({
+          detected: Array.isArray(data.detected) ? data.detected : [],
+          flags: Array.isArray(data.flags) ? data.flags : [],
+          note: typeof data.note === 'string' ? data.note : null,
+        })
+        break
       case 'error':
         handlers.onError?.(data.message ?? 'The translation pipeline failed.')
         break
@@ -153,6 +161,20 @@ export interface EscalationStreamHandlers {
   onClaimed?: (escalation: Escalation) => void
   onReleased?: (escalation: Escalation) => void
   onResolved?: (escalation: Escalation) => void
+  // escalation_timeout carries only { id } (the escalation id), not a full object.
+  onTimeout?: (data: { id: number }) => void
+}
+
+/** Online translators covering a language pair — the clinician app's honest-UX pre-check. */
+export async function fetchPresence(src: string, tgt: string): Promise<number> {
+  try {
+    const res = await fetch(`/api/escalations/presence?src=${encodeURIComponent(src)}&tgt=${encodeURIComponent(tgt)}`)
+    if (!res.ok) return 0
+    const data = await res.json()
+    return typeof data?.translatorsOnline === 'number' ? data.translatorsOnline : 0
+  } catch {
+    return 0
+  }
 }
 
 /**
@@ -163,24 +185,28 @@ export interface EscalationStreamHandlers {
 export function openEscalationStream(handlers: EscalationStreamHandlers): () => void {
   const ctrl = new AbortController()
   const dispatch = (event: string, payload: string) => {
-    let escalation: Escalation
+    let data: any
     try {
-      escalation = JSON.parse(payload)
+      data = JSON.parse(payload)
     } catch {
       return
     }
     switch (event) {
       case 'escalation_created':
-        handlers.onCreated?.(escalation)
+        handlers.onCreated?.(data as Escalation)
         break
       case 'escalation_claimed':
-        handlers.onClaimed?.(escalation)
+        handlers.onClaimed?.(data as Escalation)
         break
       case 'escalation_released':
-        handlers.onReleased?.(escalation)
+        handlers.onReleased?.(data as Escalation)
         break
       case 'escalation_resolved':
-        handlers.onResolved?.(escalation)
+        handlers.onResolved?.(data as Escalation)
+        break
+      case 'escalation_timeout':
+        // Payload is { id } (escalation id), not a full escalation object.
+        if (typeof data?.id === 'number') handlers.onTimeout?.({ id: data.id })
         break
     }
   }
@@ -208,6 +234,107 @@ export function openEscalationStream(handlers: EscalationStreamHandlers): () => 
     }
   })()
   return () => ctrl.abort()
+}
+
+// --- Named conversation persistence (opt-in server storage) ---------------
+//
+// Thin wrappers over /api/conversations (camelCase, { error } bodies). Errors are
+// surfaced as an Error whose `.status` carries the HTTP code, so callers can, e.g.,
+// unlink a locally-linked conversation that was purged server-side (404).
+
+export interface ApiError extends Error {
+  status?: number
+}
+
+async function readError(res: Response, fallback: string): Promise<ApiError> {
+  let message = fallback
+  try {
+    const body = await res.json()
+    if (body?.error) message = body.error
+  } catch {
+    /* keep default */
+  }
+  const err = new Error(message) as ApiError
+  err.status = res.status
+  return err
+}
+
+export interface CreateConversationBody {
+  title?: string | null
+  clinicianLang: Lang
+  patientLang: Lang
+  specialty?: string | null
+  mode?: Mode | null
+}
+
+/** Creates the server record for opt-in saving. Resolves with the new conversation. */
+export async function createConversation(body: CreateConversationBody): Promise<Conversation> {
+  const res = await fetch('/api/conversations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await readError(res, `Could not create conversation (${res.status}).`)
+  return res.json()
+}
+
+/** Lists saved conversations, newest-updated first, with preview + exchange count. */
+export async function listConversations(): Promise<ConversationListItem[]> {
+  const res = await fetch('/api/conversations')
+  if (!res.ok) throw await readError(res, `Could not load conversations (${res.status}).`)
+  return res.json()
+}
+
+/** Fetches a full conversation (metadata + ordered exchanges) for reopening. */
+export async function getConversation(id: number | string): Promise<ConversationDetail> {
+  const res = await fetch(`/api/conversations/${id}`)
+  if (!res.ok) throw await readError(res, `Could not open conversation (${res.status}).`)
+  return res.json()
+}
+
+export interface PutExchangesBody {
+  exchanges: { id: string; data: Exchange }[]
+  title?: string
+  updatedLangs?: { clinicianLang?: Lang; patientLang?: Lang }
+}
+
+/** Replace-all autosave of the full exchange list (+ optional title / language pair). */
+export async function putConversationExchanges(
+  id: number | string,
+  body: PutExchangesBody,
+): Promise<ConversationDetail> {
+  const res = await fetch(`/api/conversations/${id}/exchanges`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await readError(res, `Autosave failed (${res.status}).`)
+  return res.json()
+}
+
+export interface PatchConversationBody {
+  title?: string | null
+  specialty?: string | null
+  mode?: Mode | null
+  clinicianLang?: Lang
+  patientLang?: Lang
+}
+
+/** Renames / updates conversation metadata. */
+export async function patchConversation(id: number | string, body: PatchConversationBody): Promise<Conversation> {
+  const res = await fetch(`/api/conversations/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await readError(res, `Update failed (${res.status}).`)
+  return res.json()
+}
+
+/** Hard-deletes a conversation (cascade). Resolves once removed. */
+export async function deleteConversation(id: number | string): Promise<void> {
+  const res = await fetch(`/api/conversations/${id}`, { method: 'DELETE' })
+  if (!res.ok && res.status !== 204) throw await readError(res, `Delete failed (${res.status}).`)
 }
 
 export async function fetchHealth(): Promise<{ ok: boolean; models: Record<string, string> } | null> {

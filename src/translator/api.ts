@@ -137,7 +137,12 @@ const STREAM_EVENTS: EscalationEvent[] = [
 
 /** Subscribe to the live escalation stream. Returns an unsubscribe function. */
 export function subscribeEscalations(onEvent: (type: EscalationEvent, escalation: Escalation) => void): () => void {
-  const source = new EventSource('/api/escalations/stream')
+  // Authenticate the stream with the stored session token so this translator is
+  // counted as online for their language pairs (server presence is derived from
+  // token-bearing SSE connections; see server/escalations.mjs /stream).
+  const token = loadSession()?.token
+  const url = token ? `/api/escalations/stream?token=${encodeURIComponent(token)}` : '/api/escalations/stream'
+  const source = new EventSource(url)
   for (const type of STREAM_EVENTS) {
     source.addEventListener(type, (e) => {
       try {
