@@ -57,7 +57,7 @@ export default function Header({ mode, onModeChange, onReset, dark, onToggleThem
         </div>
 
         <span
-          className="hidden items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-900/10 sm:flex dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10"
+          className="hidden items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-ink ring-1 ring-slate-900/10 sm:flex dark:bg-slate-800 dark:ring-white/10"
           title={`${langName(clinicianLang)} (clinician) ⇄ ${langName(patientLang)} (patient) medical interpreting`}
         >
           {clinicianLang.toUpperCase()} <span className="text-teal-700 dark:text-teal-400">⇄</span> {patientLang.toUpperCase()}
@@ -86,7 +86,7 @@ export default function Header({ mode, onModeChange, onReset, dark, onToggleThem
         )}
 
         <label
-          className="relative flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-900/10 transition hover:ring-slate-900/20 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10 dark:hover:ring-white/20"
+          className="relative flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-semibold text-ink ring-1 ring-slate-900/10 transition hover:ring-slate-900/20 dark:bg-slate-800 dark:ring-white/10 dark:hover:ring-white/20"
           title="Change clinical specialty"
         >
           <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>

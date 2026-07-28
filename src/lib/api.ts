@@ -1,4 +1,4 @@
-import type { Anchor, Conversation, ConversationDetail, ConversationListItem, ContextEntry, Escalation, Exchange, Issue, Lang, Medications, Mode, Routing, TerminologyEnrichment } from './types'
+import type { Anchor, Conversation, ConversationDetail, ConversationListItem, ContextEntry, Escalation, Exchange, HistoryEntry, Issue, Lang, Medications, Mode, Routing, TerminologyEnrichment } from './types'
 
 export interface TranslateRequest {
   id?: string
@@ -265,6 +265,9 @@ export interface CreateConversationBody {
   patientLang: Lang
   specialty?: string | null
   mode?: Mode | null
+  // Defaults to 'auto' server-side: a title supplied at creation is a placeholder
+  // the auto-titler is expected to replace once the visit has enough content.
+  titleSource?: 'auto' | 'manual'
 }
 
 /** Creates the server record for opt-in saving. Resolves with the new conversation. */
@@ -318,6 +321,10 @@ export interface PatchConversationBody {
   mode?: Mode | null
   clinicianLang?: Lang
   patientLang?: Lang
+  // Omitted means 'manual' server-side, so an ordinary rename stays authoritative.
+  // The auto-titler must pass 'auto' explicitly; the server then refuses to
+  // overwrite a title the clinician set by hand (returning the row unchanged, 200).
+  titleSource?: 'auto' | 'manual'
 }
 
 /** Renames / updates conversation metadata. */
@@ -335,6 +342,26 @@ export async function patchConversation(id: number | string, body: PatchConversa
 export async function deleteConversation(id: number | string): Promise<void> {
   const res = await fetch(`/api/conversations/${id}`, { method: 'DELETE' })
   if (!res.ok && res.status !== 204) throw await readError(res, `Delete failed (${res.status}).`)
+}
+
+/**
+ * Generates a short clinical title for a saved conversation. Null when unusable —
+ * the server returns null when there isn't enough conversation yet, or when the
+ * candidate title tripped its PHI guard. Callers should leave the existing title
+ * alone in that case rather than treating it as an error.
+ */
+export async function generateConversationTitle(body: {
+  history: HistoryEntry[]
+  lang: Lang
+}): Promise<string | null> {
+  const res = await fetch('/api/conversation-title', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await readError(res, `Could not generate a title (${res.status}).`)
+  const data = await res.json()
+  return typeof data?.title === 'string' && data.title.trim() ? data.title : null
 }
 
 export async function fetchHealth(): Promise<{ ok: boolean; models: Record<string, string> } | null> {

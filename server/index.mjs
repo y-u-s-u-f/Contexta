@@ -5,6 +5,8 @@ import { fileURLToPath } from 'url'
 import express from 'express'
 import { runExchange, MODELS } from './pipeline.mjs'
 import { suggestReplies } from './suggest.mjs'
+import { generateTitle } from './title.mjs'
+import { buildVisitSummary } from './handout.mjs'
 import { transcribe, synthesizeSpeech } from './openrouter.mjs'
 import { SUPPORTED, whisperCode, ttsVoiceFor } from './languages.mjs'
 
@@ -100,6 +102,26 @@ function sanitizeHistory(history) {
         h.text.trim(),
     )
     .slice(-8)
+    .map((h) => ({ speaker: h.speaker, lang: h.lang, text: h.text.slice(0, 2000) }))
+}
+
+// Same filtering as sanitizeHistory but with a much larger window: a visit summary must see
+// the WHOLE consultation, because an instruction given early ("start the ointment tonight")
+// is exactly the kind of thing an 8-turn tail would silently drop off the printed sheet.
+// Kept as a separate function rather than parameterising sanitizeHistory, which /api/suggest
+// depends on at its current default.
+function sanitizeTranscript(history, max = 40) {
+  if (!Array.isArray(history)) return []
+  return history
+    .filter(
+      (h) =>
+        h &&
+        (h.speaker === 'clinician' || h.speaker === 'patient') &&
+        SUPPORTED.has(h.lang) &&
+        typeof h.text === 'string' &&
+        h.text.trim(),
+    )
+    .slice(-max)
     .map((h) => ({ speaker: h.speaker, lang: h.lang, text: h.text.slice(0, 2000) }))
 }
 
@@ -236,6 +258,85 @@ app.post('/api/suggest', async (req, res) => {
   }
 })
 
+// Auto-generated clinical title for a saved consultation. Returns { title: null } rather than
+// erroring when the transcript is too thin or the candidate trips the PHI guard — the client
+// calls this fire-and-forget and simply keeps whatever title it already has.
+app.post('/api/conversation-title', async (req, res) => {
+  const { history, lang } = req.body ?? {}
+  if (!SUPPORTED.has(lang) || (history !== undefined && !Array.isArray(history))) {
+    return res.status(400).json({ error: 'Invalid title request.' })
+  }
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(500).json({ error: 'OPENROUTER_API_KEY is not configured.' })
+  }
+
+  const controller = new AbortController()
+  res.on('close', () => controller.abort())
+
+  try {
+    const title = await generateTitle({
+      history: sanitizeHistory(history),
+      lang,
+      signal: controller.signal,
+    })
+    res.json({ title })
+  } catch (err) {
+    if (controller.signal.aborted) {
+      console.log('[title] client disconnected — aborted')
+    } else if (err?.timeout) {
+      console.error('[title] timed out', err)
+      res.status(504).json({ error: 'Title generation timed out. Please try again.' })
+    } else {
+      console.error('[title]', err)
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Title generation failed.' })
+    }
+  }
+})
+
+// Printable bilingual visit summary. Persists nothing, but it does accept and forward a full
+// transcript, so it inherits the unauthenticated-API caveat documented in conversations.mjs.
+// Slow by construction: up to 12 extracted lines × 3 model calls at concurrency 4 (~15-25s).
+// A single blocking POST is deliberate — the clinician must review the whole sheet before
+// printing anyway, so there is nothing useful to do with partial results.
+app.post('/api/visit-summary', async (req, res) => {
+  const { transcript, clinicianLang, patientLang, specialty } = req.body ?? {}
+  if (
+    !Array.isArray(transcript) ||
+    !SUPPORTED.has(clinicianLang) ||
+    !SUPPORTED.has(patientLang) ||
+    clinicianLang === patientLang
+  ) {
+    return res.status(400).json({ error: 'Invalid visit summary request.' })
+  }
+  if (!process.env.OPENROUTER_API_KEY) {
+    return res.status(500).json({ error: 'OPENROUTER_API_KEY is not configured.' })
+  }
+
+  const controller = new AbortController()
+  res.on('close', () => controller.abort())
+
+  try {
+    const summary = await buildVisitSummary({
+      transcript: sanitizeTranscript(transcript),
+      clinicianLang,
+      patientLang,
+      specialty: typeof specialty === 'string' ? specialty : undefined,
+      signal: controller.signal,
+    })
+    res.json(summary)
+  } catch (err) {
+    if (controller.signal.aborted) {
+      console.log('[visit-summary] client disconnected — aborted')
+    } else if (err?.timeout) {
+      console.error('[visit-summary] timed out', err)
+      res.status(504).json({ error: 'Visit summary timed out. Please try again.' })
+    } else {
+      console.error('[visit-summary]', err)
+      res.status(502).json({ error: err instanceof Error ? err.message : 'Visit summary generation failed.' })
+    }
+  }
+})
+
 const STT_FORMATS = ['webm', 'ogg', 'mp3', 'wav', 'm4a', 'flac', 'aac']
 
 // Audio arrives as a raw binary body (audio/*) with metadata in query params. The client
@@ -244,13 +345,19 @@ const STT_FORMATS = ['webm', 'ogg', 'mp3', 'wav', 'm4a', 'flac', 'aac']
 app.post('/api/transcribe', express.raw({ type: 'audio/*', limit: '10mb' }), async (req, res) => {
   const format = req.query.format
   const lang = req.query.lang
+  // detect=1 means "the caller does NOT know who is speaking" (ambient capture): send no
+  // forced language and report back whatever the model detected. Forcing the wrong language
+  // is a silent failure — Whisper emits garbled pseudo-text rather than erroring, and that
+  // text then travels downstream tagged with the language we wrongly asserted. Guessing is
+  // worse than not knowing, so on this path `lang` is optional and simply ignored.
+  const detect = req.query.detect === '1'
   const audio = req.body
   if (
     !Buffer.isBuffer(audio) ||
     audio.length === 0 ||
     typeof format !== 'string' ||
     !STT_FORMATS.includes(format) ||
-    !SUPPORTED.has(lang)
+    (!detect && !SUPPORTED.has(lang))
   ) {
     return res.status(400).json({ error: 'Invalid transcription request.' })
   }
@@ -262,14 +369,16 @@ app.post('/api/transcribe', express.raw({ type: 'audio/*', limit: '10mb' }), asy
   res.on('close', () => controller.abort())
 
   try {
-    const text = await transcribe({
+    const { text, detectedLang } = await transcribe({
       model: MODELS.stt,
       audioBase64: audio.toString('base64'),
       format,
-      language: whisperCode(lang),
+      language: detect ? undefined : whisperCode(lang),
       signal: controller.signal,
     })
-    res.json({ text })
+    // detectedLang rides along on the legacy path too — harmless there, and it keeps one
+    // response shape. It is frequently null: see the note on transcribe() in openrouter.mjs.
+    res.json({ text, detectedLang })
   } catch (err) {
     if (controller.signal.aborted) {
       console.log('[transcribe] client disconnected — aborted')

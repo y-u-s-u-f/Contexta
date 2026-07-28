@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { Lang, Speaker } from '../lib/types'
-import { LANGUAGES, langNative, dirOf } from '../lib/languages'
-import { useSpeechInput } from '../lib/speech'
+import { LANGUAGES, langNative, langOptionLabel, dirOf } from '../lib/languages'
+import { useSpeechInput, unlockAudio } from '../lib/speech'
 import type { TranscriptAudio } from '../lib/speech'
 
 interface Props {
@@ -87,6 +87,11 @@ export default function Composer({
 
   const micToggle = () => {
     if (transcribing) return
+    // Cheap, idempotent, and this is a guaranteed user gesture. Safari grants playback
+    // activation only to an element touched during a real gesture, so spending every
+    // gesture we get means later auto-playback isn't blocked — including a clinician who
+    // dictates first and only turns on ambient mode afterwards.
+    unlockAudio()
     // Capture the existing draft only when starting, so dictation appends to it.
     if (!listening) draftBeforeMicRef.current = draft.trim()
     toggle(sourceLang)
@@ -107,11 +112,12 @@ export default function Composer({
               value={clinicianLang}
               onChange={(e) => onClinicianLangChange(e.target.value as Lang)}
               aria-label="Clinician language"
-              className="min-w-0 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-teal-600/40 dark:bg-white/10 dark:text-slate-200"
+              dir="ltr"
+              className="min-w-0 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-ink ring-1 ring-slate-900/10 outline-none transition hover:ring-slate-900/20 focus:ring-2 focus:ring-teal-600/50 dark:bg-slate-800 dark:ring-white/10 dark:hover:ring-white/20"
             >
               {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code} disabled={l.code === patientLang}>
-                  {l.native}
+                <option key={l.code} value={l.code} lang={l.code} disabled={l.code === patientLang}>
+                  {langOptionLabel(l.code)}
                 </option>
               ))}
             </select>
@@ -121,7 +127,7 @@ export default function Composer({
             onClick={onSwap}
             title="Swap the two roles' languages"
             aria-label="Swap the two roles' languages"
-            className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900/5 text-slate-500 transition hover:text-slate-700 dark:bg-white/10 dark:text-slate-400 dark:hover:text-slate-200"
+            className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-slate-600 ring-1 ring-slate-900/10 transition hover:text-ink hover:ring-slate-900/20 dark:bg-slate-800 dark:text-slate-300 dark:ring-white/10 dark:hover:ring-white/20"
           >
             <svg viewBox="0 0 24 24" className="h-4.5 w-4.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
               <path d="M7 4 3 8l4 4" />
@@ -138,11 +144,12 @@ export default function Composer({
               value={patientLang}
               onChange={(e) => onPatientLangChange(e.target.value as Lang)}
               aria-label="Patient language"
-              className="min-w-0 rounded-xl bg-slate-900/5 px-3 py-2 text-[13px] font-semibold text-slate-700 outline-none transition focus:ring-2 focus:ring-indigo-600/40 dark:bg-white/10 dark:text-slate-200"
+              dir="ltr"
+              className="min-w-0 rounded-xl bg-white px-3 py-2 text-[13px] font-semibold text-ink ring-1 ring-slate-900/10 outline-none transition hover:ring-slate-900/20 focus:ring-2 focus:ring-indigo-600/50 dark:bg-slate-800 dark:ring-white/10 dark:hover:ring-white/20"
             >
               {LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code} disabled={l.code === clinicianLang}>
-                  {l.native}
+                <option key={l.code} value={l.code} lang={l.code} disabled={l.code === clinicianLang}>
+                  {langOptionLabel(l.code)}
                 </option>
               ))}
             </select>

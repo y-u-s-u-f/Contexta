@@ -240,17 +240,42 @@ Submit correction / Release). On resolve, the clinician's chat updates live to
 - `POST /api/suggest` — recommended next replies (`server/suggest.mjs`). Role-aware
   (clinician suggestions = follow-up questions/next steps; patient = plausible replies
   that never invent clinical facts). Silent on failure.
-- `POST /api/transcribe` — Whisper STT. Accepts base64 audio (webm/ogg/mp3/wav/m4a/flac/
-  aac), ≤25MB.
+- `POST /api/transcribe` — Whisper STT. Takes a **raw binary body** (`Content-Type: audio/*`,
+  `express.raw`, ≤10MB) with metadata in query params: `format` (webm/ogg/mp3/wav/m4a/flac/
+  aac), `lang`, and optional `detect=1`. The base64 leg OpenRouter requires happens
+  server-side on the received buffer. The client downsamples to 16kHz mono WAV first, so
+  bodies are small. With `detect=1` the response carries `detectedLang` alongside `text` —
+  but see the caveat in section 9: it is `null` in practice today.
 - `POST /api/tts` — Gemini TTS → returns WAV (16-bit mono PCM @ 24kHz wrapped in a WAV
   header by `pcmToWav`).
+- `POST /api/conversation-title` — short clinical title for a saved visit
+  (`server/title.mjs`). Returns `{ title: string | null }`; `null` when the transcript is
+  too thin or the candidate trips the PHI regex. Never surfaces an error to the user.
+- `POST /api/visit-summary` — the printable bilingual take-home sheet
+  (`server/handout.mjs`). Extracts the clinician's instructions, then pushes **each line
+  through the same translate → blind back-translate → judge chain** the spoken turns use,
+  so the printed sheet inherits the guarantee the product claims for speech. Slow by
+  construction (~15-30s: up to 12 lines × 3 model calls at concurrency 4). Returns
+  `{ clinicianLang, patientLang, generatedAt, dropped, items[] }`.
 
 **Audit logging:** every exchange appends a JSONL record to `server/../logs/exchanges.jsonl`
 (original, translation, back-translation, score, issues, summary, status). Best-effort.
 
 **Input sanitization:** conversation context capped at last 6 entries / 2000 chars each;
-suggestion history at last 8. Only `clinician`/`patient` speakers and supported languages
-pass.
+suggestion history at last 8 (`sanitizeHistory`); visit-summary transcripts at last 40
+(`sanitizeTranscript`). Only `clinician`/`patient` speakers and supported languages pass.
+
+**Handout traceability — the load-bearing guard.** Back-translation proves
+`translate(X) ≈ X`. It proves *nothing* about whether X was faithfully extracted from the
+consultation in the first place. So every handout line must carry a `sourceQuote` that is a
+literal, case-insensitive substring of what the **clinician** actually said (patient turns
+are excluded on purpose, and turns are newline-joined so a quote cannot straddle two turns
+undetected). Lines that fail are dropped and counted in `dropped`, which is surfaced to the
+clinician rather than swallowed. A second, one-directional guard rejects any line naming a
+drug the containing clinician turn does not — scoped to the *turn*, not the sentence
+(clinicians name the drug then give the dosing) and not the whole transcript (that would let
+a drug mentioned early in the visit attach itself to an unrelated later instruction). Both
+guards are enforced in code, not requested in a prompt, so model drift cannot weaken them.
 
 ---
 
@@ -267,10 +292,21 @@ Single-page React app. Entry `src/main.tsx`; main component `src/App.tsx`.
   which only works in real Chrome and ships audio to Google — unsuitable for a
   clinical device). Playback uses server TTS. Recorded exchanges keep an in-memory
   `audioUrl` object URL so the clinician can replay what was dictated.
+- **`src/lib/handout.ts`** — visit-summary types, `requestVisitSummary`, category ordering,
+  and `deliveredTranscript()`. That last one mirrors `MessageBubble`'s `hidden` rule so the
+  sheet can only ever be built from turns the patient actually received.
+- **`src/lib/langid.ts`** — local, synchronous script/stopword language ID. This is the
+  **primary** speaker-attribution check, not a fallback: `transcribe()` reads only
+  `data.text`, and Whisper's own `language` field requires `response_format: 'verbose_json'`,
+  which we deliberately do not send (changing the request shape risks the transcription path
+  that already works). Script resolves zh/hi/ru/ar/ur near-certainly; the six Latin-script
+  languages fall back to stopword frequency and honestly report `'low'` confidence.
 - **Components:** `Header`, `EmptyState`, `MessageBubble`, `ConfirmationCard` (the
   `needs_confirmation` gate + escalation banner), `AccuracyBadge` (score/status badge,
   incl. human-verified), `Composer` (text + mic input, speaker/language selectors, swap),
-  `SuggestedReplies`.
+  `SuggestedReplies`, `VisitSummary` + `VisitSummaryBar` (the printable take-home sheet),
+  `Onboarding` (one step — the pipeline explainer belongs in `EmptyState`, not in the way of
+  someone who just wants to translate).
 - **Theme:** light/dark, resolved before first paint by an inline script in `index.html`
   (stored `contexta-theme` wins, else system preference).
 - **Fonts:** Inter (UI), Fraunces (display), plus Noto Sans Arabic/Devanagari/SC for
@@ -283,6 +319,72 @@ Single-page React app. Entry `src/main.tsx`; main component `src/App.tsx`.
   context and suggestions (`DELIVERED` guard).
 - Discarding a translation repopulates the composer with the original for editing.
 - Suggestions use a sequence-number guard to drop stale responses.
+- **`Exchange.spokenAt` is set only when a translation is played aloud.** Because a
+  translation can be spoken before the verdict lands, an exchange can be *heard* and only
+  afterwards gated. When that happens the bubble drops the blur and says so plainly: the
+  blur exists to stop the patient reading unverified text over the clinician's shoulder, and
+  once they have heard it, all it does is stop the one person who can act on it from reading
+  what was just said in their name.
+- **Ambient (hands-free) mode** is opt-in; tap-to-talk stays the default and the fallback.
+  `src/lib/ambient.ts` owns the whole loop — mic, VAD, transcription, attribution, queue.
+  Three things there are load-bearing and must not be "simplified":
+  1. **The VAD gate is driven by polling `isSpeaking()`, never by `speak()`'s `onEnd`.** A
+     stale `onEnd` from a superseded clip would release the gate partway into its successor,
+     which is exactly how the mic-hears-our-own-TTS feedback loop gets in. Browser AEC
+     (`MIC_CONSTRAINTS`) is a mitigation, not a guarantee — gating is mandatory.
+     `setExternalOutputActive()` extends the same gate to the recorded-clip replay in
+     `MessageBubble`, which is loudspeaker output the TTS path knows nothing about.
+  2. **Utterances are queued, never dropped**, and delivered in FIFO order. Transcription runs
+     concurrently and a `'pending'` head blocks delivery, which is what keeps speech in the
+     order it was spoken when a short clip transcribes before a long one.
+  3. **Audio goes to Whisper unforced** (`detect=1`). Forcing the wrong language does not fail
+     loudly — Whisper emits confident pseudo-language garbage, which then flows downstream
+     tagged with the language we wrongly asserted. Attribution is the alternation prior,
+     corrected by `identifyLang()` over the resulting transcript.
+- **Translation is concurrent; only playback is serial.** These were conflated originally —
+  ambient mode was half-duplex end to end, so the room's second sentence waited on the first
+  sentence's whole round trip (translate → back-translate → judge → synthesize → play) before
+  its own translation could even start, and the backlog compounded with every exchange. Now
+  every utterance starts its own pipeline the moment it is transcribed (`App.submit` has no
+  busy guard; `pending` is a count, not a boolean), and `src/lib/playback.ts` serialises the
+  one thing that genuinely cannot overlap — the loudspeaker. Consequences worth knowing:
+  - A read-aloud slot is **reserved at submit time**, not when the translation lands, so turn 2
+    finishing first does not let it speak before turn 1. An unfilled head blocks, bounded by
+    `HEAD_STALL_MS` so a hung stream cannot mute the rest of the visit.
+  - The queue holds **one `setExternalOutputActive` lease for the whole run**, not one per
+    clip, so the VAD gate cannot open in the gap between two clips.
+  - Queued-but-unspoken translations are **prefetched** (`prefetchSpeech`), so "next" starts on
+    a timer rather than a TTS round trip.
+  - `spokenAt` is recorded when the clip starts, and `onVerdict` now reads it: a turn flagged
+    while still *queued* is cancelled rather than spoken, and falls back to the ordinary
+    confirmation gate. Speaking ahead of the verdict is a trade we accept when it has already
+    happened, not one we go looking for.
+  - `CONTEXTABLE` (not `DELIVERED`) supplies conversation context, because the turn before this
+    one is usually still mid-pipeline and a reply translated without its question is exactly
+    what the context window exists to prevent.
+- **The captured original is click-to-edit, and editing re-runs the chain in place.** Ambient
+  transcription gets a drug name, a number or a negation wrong often enough that this is the
+  first thing a clinician reaches for. `runTranslation()` is split out of `submit()` so an
+  edit drives the identical pipeline against the existing exchange rather than appending a new
+  turn at the bottom, detached from what it answered (`retry` now works the same way). Position,
+  timestamp and source audio survive the edit; the replaced text is kept in `Exchange.editedFrom`
+  and shown under the bubble, because a transcript that silently swaps in a corrected sentence
+  is no longer a record of what was said. Verdict, score, back-translation and escalation are
+  cleared — none of them were about the new sentence. Editing is blocked only while a human
+  translator holds the turn. A per-id `runSeqRef` generation stops the aborted stream from
+  writing over its replacement.
+- **Reading aloud is stoppable and switchable off** — "Silence" drops the current clip and the
+  backlog; the speaker toggle (persisted as `contexta-auto-speak`) stops future turns being
+  spoken at all, without touching translation, the transcript or verification. Manual play on a
+  bubble stops the queue first: two voices at once is the one thing that must never happen.
+- **`VAD_TUNING.SILENCE_HANGOVER_MS` is 1400ms**, not the original 900. It was short because it
+  used to be the biggest term in perceived latency; concurrency moved that cost off the
+  critical path, and being cut off at a natural pause is worse than a slightly later start —
+  a truncated utterance is not a slower translation, it is a different sentence.
+- **Session titles** are generated in two passes (at 3 and 8 delivered turns, debounced) and
+  then locked. A manual rename locks them permanently — enforced in the DB via
+  `title_source`, not in client state, because the tab that renamed isn't necessarily the tab
+  that regenerates.
 
 ---
 
@@ -315,9 +417,15 @@ mode, audio fields), `Issue`, `Anchor`, `TerminologyEnrichment`, `SuspectSpan`, 
   deps expected.
 - **`npm run typecheck` must pass** and the app must boot with `npm run dev` before a
   change is done.
+- **No PHI in titles.** Session titles are auto-generated clinical noun phrases and are
+  deliberately never patient identifiers. There is no name or health-card field anywhere in
+  the product; `server/title.mjs` additionally kills any candidate matching a digit-run /
+  phone-shaped regex. Titles are persisted and listed indefinitely, so a leak there is
+  permanent. Don't add an identifier field "just for the demo".
 - Secrets live in `.env` (`OPENROUTER_API_KEY`, `CONTEXTA_BIOONTOLOGY_KEY`,
-  `CONTEXTA_ICD_CLIENT_ID`, `CONTEXTA_ICD_CLIENT_SECRET`). `server/data/` (the SQLite DB)
-  and `logs/` are gitignored.
+  `CONTEXTA_ICD_CLIENT_ID`, `CONTEXTA_ICD_CLIENT_SECRET`). Optional model overrides:
+  `CONTEXTA_TITLE_MODEL` (default `deepseek/deepseek-v4-flash`) and `CONTEXTA_HANDOUT_MODEL`
+  (default `MODELS.translator`). `server/data/` (the SQLite DB) and `logs/` are gitignored.
 
 ---
 
@@ -336,17 +444,26 @@ server/
   db.mjs             better-sqlite3 schema, PIN hashing, demo seed
   languages.mjs      11-language config (mirror of src/lib/languages.ts)
   suggest.mjs        suggestReplies() — recommended next turns
+  title.mjs          generateTitle() — auto clinical session titles + PHI guard
+  handout.mjs        buildVisitSummary() — printable take-home sheet, verified per line
   openrouter.mjs     OpenRouter chat/STT/TTS wrappers
 src/
   main.tsx           entry; path-based split App vs TranslatorApp
   App.tsx            interpreter UI + state orchestration
   index.css          Tailwind + theme
   components/        Header, EmptyState, MessageBubble, ConfirmationCard,
-                     AccuracyBadge, Composer, SuggestedReplies
+                     AccuracyBadge, Composer, SuggestedReplies, Onboarding,
+                     VisitSummary, VisitSummaryBar
   lib/
     types.ts         Exchange + all shared types, CONFIDENCE_THRESHOLD
     languages.ts     language list (mirror of server)
     api.ts           streamTranslate SSE client, escalation client, health
     speech.ts        mic capture + server STT/TTS
+    handout.ts       visit-summary client + deliveredTranscript()
+    vad.ts           main-thread wrapper around the VAD worklet
+    vad-processor.js AudioWorkletProcessor — energy VAD + endpointing (invisible to tsc)
+    langid.ts        local script/stopword language ID for speaker attribution
+    ambient.ts       useAmbient() — hands-free capture: VAD, queue, attribution, gating
+    playback.ts      serial read-aloud queue (ordering, prefetch, TTS gate lease)
   translator/        dashboard: TranslatorApp, Login, Queue, Review, spans, api, ui
 ```

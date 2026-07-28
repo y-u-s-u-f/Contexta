@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Anchor, Exchange } from '../lib/types'
 import { CONFIDENCE_THRESHOLD, SPEAKER_META } from '../lib/types'
 import type { EscalationTrigger } from '../lib/api'
 import { langNative, dirOf } from '../lib/languages'
+import { setExternalOutputActive } from '../lib/speech'
 import AccuracyBadge from './AccuracyBadge'
 import ConfirmationCard from './ConfirmationCard'
 
@@ -16,6 +17,15 @@ interface Props {
   onRetry: () => void
   onPlayToggle: () => void
   onEscalate: (trigger: EscalationTrigger[]) => void
+  // Hand the floor back to the clinician to correct a translation the patient already
+  // heard. Only offered when this translation was played aloud and then failed
+  // verification — see `spokenBeforeVerdict`. Optional: tap-to-talk never reaches that state.
+  onRetract?: () => void
+  /**
+   * Correct the captured original and re-run the translation in place. Absent means this
+   * exchange cannot be edited right now — currently only while a human translator holds it.
+   */
+  onEdit?: (text: string) => void
 }
 
 const STAGE_LABEL: Record<string, string> = {
@@ -92,10 +102,49 @@ function mmss(seconds: number): string {
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
 }
 
-export default function MessageBubble({ exchange: ex, playing, highlight, onConfirm, onDiscard, onRetry, onPlayToggle, onEscalate }: Props) {
+export default function MessageBubble({ exchange: ex, playing, highlight, onConfirm, onDiscard, onRetry, onPlayToggle, onEscalate, onRetract, onEdit }: Props) {
   const [showDetails, setShowDetails] = useState(false)
   const [openAnchor, setOpenAnchor] = useState<string | null>(null)
   const [showAudio, setShowAudio] = useState(false)
+  // Inline correction of the captured original. `null` = not editing; a string is the draft.
+  const [editDraft, setEditDraft] = useState<string | null>(null)
+  const editRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = editRef.current
+    if (editDraft === null || !el) return
+    el.focus()
+    // Caret at the end rather than selecting the lot: an edit here is almost always fixing
+    // one misheard word, and a select-all means the first keystroke destroys the rest.
+    el.setSelectionRange(el.value.length, el.value.length)
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [editDraft === null])
+
+  const commitEdit = () => {
+    const next = editDraft ?? ''
+    setEditDraft(null)
+    if (onEdit && next.trim() && next.trim() !== ex.original) onEdit(next)
+  }
+
+  // Replaying a source clip puts sound through the same speaker the VAD is listening to, so
+  // ambient mode has to be deaf for its duration or the clinician's own recording gets
+  // captured and translated as a fresh turn. speech.ts owns the gate; we just hold it.
+  //
+  // Held via a ref-guarded toggle because the counter in speech.ts is global: an unpaired
+  // release would open the gate on someone else's playback, and an unpaired hold would leave
+  // the microphone permanently deaf — the second being much the worse failure.
+  const replayHeldRef = useRef(false)
+  const holdOutput = useCallback((on: boolean) => {
+    if (replayHeldRef.current === on) return
+    replayHeldRef.current = on
+    setExternalOutputActive(on)
+  }, [])
+  // Collapsing the disclosure unmounts the element mid-play, which fires no `pause` event.
+  // Unmounting the whole bubble is the same story. Both must release the hold.
+  useEffect(() => {
+    if (!showAudio) holdOutput(false)
+  }, [showAudio, holdOutput])
+  useEffect(() => () => holdOutput(false), [holdOutput])
   const isClinician = ex.speaker === 'clinician'
   const pending = ex.status === 'translating' || ex.status === 'backtranslating' || ex.status === 'verifying'
   const humanVerified = ex.status === 'human_verified'
@@ -113,7 +162,16 @@ export default function MessageBubble({ exchange: ex, playing, highlight, onConf
   const escalatedHidden = escalated && !escalatedTimedOut && (ex.score === null || ex.score < CONFIDENCE_THRESHOLD)
   // Text the verification chain never cleared stays hidden: gated, errored (verification
   // never completed), and discarded translations must not be readable by the patient.
-  const hidden = gated || rejected || ex.status === 'error' || escalatedHidden
+  const contained = gated || rejected || ex.status === 'error' || escalatedHidden
+  // Ambient mode speaks a translation the instant the forward pass finishes, so the
+  // verdict can arrive after the patient has already heard it. When that happens the
+  // usual containment story is void — the words left the room before we could gate them.
+  const spokenBeforeVerdict = contained && ex.spokenAt != null
+  // …and so the blur comes off. Blurring exists to stop the patient reading an unverified
+  // translation over the clinician's shoulder; once they have HEARD it that argument is
+  // gone, and all the blur still does is stop the one person who can act on it — the
+  // clinician — from reading what was just said in their name.
+  const hidden = contained && !spokenBeforeVerdict
   const time = new Date(ex.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
   // Medication-trust surfacing: advisory metadata from the server (never gates). Present
@@ -160,7 +218,11 @@ export default function MessageBubble({ exchange: ex, playing, highlight, onConf
         <span key={key} className="relative inline-block">
           <button
             type="button"
-            onClick={() => setOpenAnchor(isOpen ? null : key)}
+            onClick={(e) => {
+              // The original text is click-to-edit; opening a term's tooltip is not an edit.
+              e.stopPropagation()
+              setOpenAnchor(isOpen ? null : key)
+            }}
             aria-expanded={isOpen}
             aria-label={`Standardized clinical term: ${a.source} ↔ ${a.target}`}
             className="font-semibold underline decoration-teal-400/60 underline-offset-2 transition hover:decoration-teal-500 dark:decoration-teal-500/60 dark:hover:decoration-teal-400"
@@ -207,8 +269,91 @@ export default function MessageBubble({ exchange: ex, playing, highlight, onConf
           <span className="ml-auto text-[10.5px] text-slate-500 dark:text-slate-400">{time}</span>
         </div>
 
-        {/* Original (what this person said) */}
-        <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400" lang={ex.sourceLang} dir={dirOf(ex.sourceLang)}>{renderHighlighted(ex.original, 'source')}</p>
+        {/* Original (what this person said). Click to correct a mis-transcription: the whole
+            chain re-runs on the corrected text, in place. Rendered as a button rather than a
+            contentEditable paragraph so the affordance is real for keyboard and screen-reader
+            users, and so nothing is editable by accident — this is a clinical transcript. */}
+        {editDraft !== null ? (
+          <div>
+            <textarea
+              ref={editRef}
+              value={editDraft}
+              onChange={(e) => {
+                setEditDraft(e.target.value)
+                e.target.style.height = 'auto'
+                e.target.style.height = `${e.target.scrollHeight}px`
+              }}
+              onKeyDown={(e) => {
+                // Enter saves; Shift+Enter is a newline. Escape abandons the edit entirely —
+                // it must not be possible to half-commit a correction.
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  commitEdit()
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setEditDraft(null)
+                }
+              }}
+              rows={1}
+              lang={ex.sourceLang}
+              dir={dirOf(ex.sourceLang)}
+              aria-label="Correct what was captured"
+              className="w-full resize-none rounded-lg bg-slate-50 px-2.5 py-1.5 text-[13px] leading-relaxed text-ink ring-1 ring-teal-500/40 outline-none focus:ring-2 focus:ring-teal-500/60 dark:bg-slate-900/60"
+            />
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={commitEdit}
+                disabled={!editDraft.trim() || editDraft.trim() === ex.original}
+                className="rounded-full bg-teal-700 px-3 py-1 text-[11px] font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Save &amp; retranslate
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditDraft(null)}
+                className="rounded-full px-2.5 py-1 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-900/5 dark:text-slate-400 dark:hover:bg-white/10"
+              >
+                Cancel
+              </button>
+              <span className="ml-auto text-[10px] text-slate-400 dark:text-slate-500">Enter to save · Esc to cancel</span>
+            </div>
+          </div>
+        ) : onEdit ? (
+          // Deliberately a <p role="button"> rather than a real <button>: the highlighted
+          // anchor terms inside it are themselves buttons, and nesting those is invalid HTML
+          // that browsers resolve by unnesting — which drops the edit affordance entirely.
+          // Keyboard access is wired by hand instead; the anchor buttons stop propagation so
+          // opening a MeSH tooltip never starts an edit.
+          <p
+            role="button"
+            tabIndex={0}
+            onClick={() => setEditDraft(ex.original)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              setEditDraft(ex.original)
+            }}
+            title="Click to correct what was captured and translate it again"
+            aria-label={`Edit captured text: ${ex.original}`}
+            className="-mx-1 cursor-text rounded px-1 text-[13px] leading-relaxed text-slate-500 transition hover:bg-slate-900/[0.04] focus-visible:ring-2 focus-visible:ring-teal-500/50 focus-visible:outline-none dark:text-slate-400 dark:hover:bg-white/[0.06]"
+            lang={ex.sourceLang}
+            dir={dirOf(ex.sourceLang)}
+          >
+            {renderHighlighted(ex.original, 'source')}
+          </p>
+        ) : (
+          <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400" lang={ex.sourceLang} dir={dirOf(ex.sourceLang)}>{renderHighlighted(ex.original, 'source')}</p>
+        )}
+
+        {/* What this replaced. Kept visible rather than tucked into a tooltip: a reader of the
+            transcript needs to be able to tell a corrected turn from one that was captured
+            cleanly, without hovering over anything. */}
+        {ex.editedFrom && editDraft === null && (
+          <p className="mt-1 text-[11px] leading-snug text-slate-400 dark:text-slate-500">
+            <span className="font-semibold">Edited</span> · originally captured as “{ex.editedFrom}”
+          </p>
+        )}
 
         {/* Recorded-audio source: timestamp chip that reveals an inline replay of the
             exact dictated clip, seeked to audioStart. Absent for text-typed exchanges. */}
@@ -238,7 +383,14 @@ export default function MessageBubble({ exchange: ex, playing, highlight, onConf
                 onPlay={(e) => {
                   const start = ex.audioStart ?? 0
                   if (e.currentTarget.currentTime < start) e.currentTarget.currentTime = start
+                  holdOutput(true)
                 }}
+                // `ended` is not reliably preceded by `pause` across browsers, and `error`
+                // can strand the hold entirely — so every exit is wired, and holdOutput is
+                // idempotent so the duplicates browsers *do* send cost nothing.
+                onPause={() => holdOutput(false)}
+                onEnded={() => holdOutput(false)}
+                onError={() => holdOutput(false)}
                 onTimeUpdate={(e) => {
                   // Stop at audioEnd only when it's a real sub-segment, not the whole clip.
                   const end = ex.audioEnd ?? 0
@@ -274,7 +426,7 @@ export default function MessageBubble({ exchange: ex, playing, highlight, onConf
               ? ex.translation || (ex.status === 'translating' ? ' ' : '')
               : renderHighlighted(ex.translation, 'target')}
           </p>
-          {(gated || escalatedHidden) && (
+          {(gated || escalatedHidden) && !spokenBeforeVerdict && (
             <div className="absolute inset-0 flex items-center justify-center">
               <span
                 className={`flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-[11.5px] font-semibold ring-1 shadow-sm dark:bg-slate-800/95 ${
@@ -292,6 +444,49 @@ export default function MessageBubble({ exchange: ex, playing, highlight, onConf
             </div>
           )}
         </div>
+
+        {/* Spoken-before-verdict notice. The one thing the clinician must not have to infer:
+            this translation was already played to the patient, and the verification came back
+            after the fact. Deliberately states what the patient received rather than what the
+            system decided — "awaiting review" would be false here, the review is overdue. */}
+        {spokenBeforeVerdict && (
+          <div
+            className={`mt-2.5 rounded-xl px-3 py-2.5 ring-1 ${
+              rejected
+                ? 'bg-rose-50/80 ring-rose-200/80 dark:bg-rose-500/10 dark:ring-rose-500/25'
+                : 'bg-amber-50/80 ring-amber-200/80 dark:bg-amber-500/10 dark:ring-amber-500/25'
+            }`}
+          >
+            <div
+              className={`flex items-center gap-1.5 text-[11px] font-semibold ${
+                rejected ? 'text-rose-800 dark:text-rose-300' : 'text-amber-800 dark:text-amber-300'
+              }`}
+            >
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+                <path d="M16 9a4 4 0 0 1 0 6" />
+                <path d="M19.5 6.5a8 8 0 0 1 0 11" />
+              </svg>
+              Already spoken aloud
+            </div>
+            <p className={`mt-1 text-[12px] leading-relaxed ${rejected ? 'text-rose-800/90 dark:text-rose-300/90' : 'text-amber-800/90 dark:text-amber-300/90'}`}>
+              {rejected
+                ? 'You discarded this after the patient had already heard it. Consider telling them directly that it was wrong.'
+                : escalated
+                  ? 'The patient heard this before verification finished. A human translator is reviewing it now.'
+                  : `The patient heard this before verification finished${ex.score !== null ? `, and it scored ${ex.score}` : ''}. Check it and correct them if the meaning is wrong.`}
+            </p>
+            {onRetract && !rejected && (
+              <button
+                type="button"
+                onClick={onRetract}
+                className="mt-2 rounded-full bg-white px-3 py-1.5 text-[11.5px] font-semibold text-amber-800 ring-1 ring-amber-300 transition hover:bg-amber-50 dark:bg-slate-800 dark:text-amber-300 dark:ring-amber-500/30 dark:hover:bg-amber-500/10"
+              >
+                Correct this with the patient
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Medication-trust strip — advisory only, never gates. Shown for every readable
             (delivered) message so the clinician can verify drug-name fidelity; gated messages

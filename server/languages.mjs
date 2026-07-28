@@ -1,4 +1,5 @@
 // MIRROR of src/lib/languages.ts LANGUAGES. Keep code/name/whisper in sync (edit both).
+// `name` is user-visible on the client — it renders in the language pickers, not just tooltips.
 export const LANGUAGES = [
   { code: 'en', name: 'English',                        whisper: 'en', formal: '' },
   { code: 'fr', name: 'French',                         whisper: 'fr', formal: 'Address the listener with the formal register (use "vous", not "tu").' },

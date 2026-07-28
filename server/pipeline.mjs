@@ -23,7 +23,7 @@ const EMPTY_ENRICHMENT = { snomed: [], icd10: [], domains: [] }
 const ANCHOR_CAP = 12 // total anchors delivered to the UI (glossary + LLM merged)
 const ENRICH_PROMPT_CAP_MS = Number(process.env.CONTEXTA_ENRICH_CAP_MS) || 1500
 
-function parseVerdict(raw) {
+export function parseVerdict(raw) {
   let candidate = raw.replace(/```(?:json)?/gi, '').trim()
   const first = candidate.indexOf('{')
   const last = candidate.lastIndexOf('}')
@@ -51,7 +51,7 @@ function parseVerdict(raw) {
 
 // Generous token budget scaled to the input so long messages are never silently cut;
 // openrouter.mjs additionally throws if a response still hits the cap.
-const tokenBudget = (chars) => Math.min(8000, Math.max(2000, Math.ceil(chars / 2)))
+export const tokenBudget = (chars) => Math.min(8000, Math.max(2000, Math.ceil(chars / 2)))
 
 // Parse the LLM anchor-extractor output defensively: tolerate code fences and prose,
 // require {source,target,label} strings, and drop any entry whose source/target does not

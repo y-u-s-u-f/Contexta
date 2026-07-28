@@ -72,6 +72,16 @@ export async function chat({ model, messages, temperature = 0.2, maxTokens = 102
   }
 }
 
+// `language` is OPTIONAL and omitted from the request body when absent, which is a
+// meaningful difference rather than a convenience: forcing Whisper into the wrong language
+// does not fail loudly — it emits garbled pseudo-text that then flows downstream LABELLED
+// as the wrong language and produces confident nonsense. When the caller does not actually
+// know who is speaking (ambient capture), it must not guess.
+//
+// Returns { text, detectedLang }. `detectedLang` is best-effort: OpenAI's own API surfaces
+// `language` only under response_format:'verbose_json', so OpenRouter may well not expose
+// it at all. null is an expected, normal outcome — the client has its own detector and
+// treats this field as an upgrade, never as the source of truth.
 export async function transcribe({ model, audioBase64, format, language, signal }) {
   const ms = TIMEOUTS.transcribe
   try {
@@ -81,7 +91,7 @@ export async function transcribe({ model, audioBase64, format, language, signal 
       body: JSON.stringify({
         model,
         input_audio: { data: audioBase64, format },
-        language,
+        ...(language ? { language } : {}),
         temperature: 0,
       }),
       signal: timeoutSignal(ms, signal),
@@ -90,7 +100,7 @@ export async function transcribe({ model, audioBase64, format, language, signal 
     const data = await res.json()
     const text = data?.text
     if (typeof text !== 'string') throw new Error(`OpenRouter returned no transcript for ${model}`)
-    return text.trim()
+    return { text: text.trim(), detectedLang: typeof data?.language === 'string' ? data.language : null }
   } catch (err) {
     if (isTimeout(err)) throw new OpenRouterTimeoutError('transcribe', ms)
     throw err

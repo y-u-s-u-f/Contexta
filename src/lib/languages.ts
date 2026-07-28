@@ -2,7 +2,8 @@ export type Lang = 'en' | 'fr' | 'es' | 'ar' | 'zh' | 'hi' | 'ur' | 'pt' | 'ru' 
 
 export interface LangConfig {
   code: Lang
-  name: string     // English name — MUST equal server LANGUAGES[].name
+  name: string     // English name — MUST equal server LANGUAGES[].name. User-visible: renders
+                   // in the language pickers via langOptionLabel(), not just in tooltips.
   native: string   // native display label for UI
   rtl: boolean
   whisper: string  // ISO-639-1 passed to Whisper STT
@@ -30,5 +31,18 @@ const BY_CODE = Object.fromEntries(LANGUAGES.map((l) => [l.code, l])) as Record<
 export const langConfig = (c: Lang): LangConfig => BY_CODE[c]
 export const langNative = (c: Lang): string => BY_CODE[c].native
 export const langName   = (c: Lang): string => BY_CODE[c].name
+
+/**
+ * Dropdown label pairing the native name with the English one, e.g.
+ * "中文 — Mandarin Chinese (Simplified)". A clinician who doesn't read the script
+ * can't tell 中文 from हिन्दी otherwise. The native run is wrapped in U+2068 FSI /
+ * U+2069 PDI so an RTL native name (العربية, اردو) can't drag the trailing English
+ * gloss to the wrong side of the row in an LTR option list.
+ * NOTE: the isolate characters are invisible but PRESENT — never compare on this string.
+ */
+export const langOptionLabel = (c: Lang): string => {
+  const l = BY_CODE[c]
+  return l.native === l.name ? l.name : `⁨${l.native}⁩ — ${l.name}`
+}
 export const isRtl      = (c: Lang): boolean => BY_CODE[c].rtl
 export const dirOf      = (c: Lang): 'rtl' | 'ltr' => (BY_CODE[c].rtl ? 'rtl' : 'ltr')

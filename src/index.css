@@ -127,6 +127,74 @@ body {
   scrollbar-color: rgba(226, 232, 240, 0.22) transparent;
 }
 
+/* ---- Visit-summary print sheet ---------------------------------------------
+   The handout modal is portalled to <body>, so printing hides #root wholesale and
+   shows only the sheet. Two traps this works around:
+     1. html/body/#root are height:100% (above), which clips print to a single page.
+     2. The app chrome is sticky/fixed — display:none is safer here than visibility,
+        which leaves fixed elements occupying their box on the printed page.
+   WARNING: `#root { display: none }` is GLOBAL. If anyone later adds window.print()
+   for a different purpose, it will print a blank page unless this rule is scoped. */
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body {
+    background: #fff !important;
+    background-image: none !important;
+    background-attachment: initial !important;
+    color: #000 !important;
+  }
+
+  #root {
+    display: none !important;
+  }
+
+  .handout-overlay {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+    backdrop-filter: none !important;
+  }
+  .handout-overlay > *:not(.handout-sheet) {
+    display: none !important;
+  }
+
+  .handout-sheet {
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* Controls that live INSIDE the sheet element (checkboxes, disclosure toggles,
+     Print/Copy) — they must not print. */
+  .handout-no-print {
+    display: none !important;
+  }
+
+  .handout-item,
+  .handout-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
 /* Suggested-reply chips */
 .suggest-chip {
   flex: 0 0 auto;

@@ -50,6 +50,11 @@ function toConversation(row) {
     patientLang: row.patient_lang,
     specialty: row.specialty,
     mode: row.mode,
+    // NULL means the row predates the title_source column (see db.mjs). Report it
+    // as 'manual' — the conservative reading: an unknown provenance must never be
+    // treated as auto-generated, or the auto-titler would happily overwrite a
+    // title the clinician chose before this feature existed.
+    titleSource: row.title_source ?? 'manual',
   }
 }
 
@@ -63,6 +68,9 @@ function toConversationWithExchanges(row) {
 
 const normMode = (m) => (m === 'refined' || m === 'direct' ? m : null)
 const normStr = (s, max) => (typeof s === 'string' && s.trim() ? s.trim().slice(0, max) : null)
+// Anything unrecognised collapses to 'manual', the write-protected value — an
+// unknown source must never buy the caller the right to be overwritten later.
+const normTitleSource = (s) => (s === 'auto' ? 'auto' : 'manual')
 
 // --- retention sweep ---
 
@@ -95,7 +103,7 @@ export function registerConversationRoutes(app) {
 
   // POST /api/conversations -> create
   router.post('/', (req, res) => {
-    const { title, clinicianLang, patientLang, specialty, mode } = req.body ?? {}
+    const { title, clinicianLang, patientLang, specialty, mode, titleSource } = req.body ?? {}
     if (!SUPPORTED.has(clinicianLang) || !SUPPORTED.has(patientLang)) {
       return res.status(400).json({ error: 'clinicianLang and patientLang must be supported languages.' })
     }
@@ -105,10 +113,22 @@ export function registerConversationRoutes(app) {
     const now = Date.now()
     const info = db
       .prepare(
-        `INSERT INTO conversations (created_at, updated_at, title, clinician_lang, patient_lang, specialty, mode)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO conversations (created_at, updated_at, title, clinician_lang, patient_lang, specialty, mode, title_source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(now, now, normStr(title, MAX_TITLE_LEN), clinicianLang, patientLang, normStr(specialty, MAX_SPECIALTY_LEN), normMode(mode))
+      .run(
+        now,
+        now,
+        normStr(title, MAX_TITLE_LEN),
+        clinicianLang,
+        patientLang,
+        normStr(specialty, MAX_SPECIALTY_LEN),
+        normMode(mode),
+        // Default 'auto': the title supplied at creation comes from the client's
+        // defaultTitle() placeholder, which exists precisely to be replaced once
+        // the auto-titler has enough conversation to work with.
+        titleSource === undefined ? 'auto' : normTitleSource(titleSource),
+      )
     res.status(201).json(toConversation(getConversation(info.lastInsertRowid)))
   })
 
@@ -243,16 +263,42 @@ export function registerConversationRoutes(app) {
     const conv = getConversation(req.params.id)
     if (!conv) return res.status(404).json({ error: 'Conversation not found.' })
 
-    const { title, specialty, mode, clinicianLang, patientLang } = req.body ?? {}
+    const { title, specialty, mode, clinicianLang, patientLang, titleSource } = req.body ?? {}
     const fields = []
     const vals = []
+    // Set when the title-provenance guard below silently drops an incoming title.
+    // Distinguishes "we deliberately ignored your title" from "you sent nothing",
+    // which get different status codes at the end of the handler.
+    let titleRejected = false
 
     if (title !== undefined) {
       if (title !== null && typeof title !== 'string') {
         return res.status(400).json({ error: 'title must be a string or null.' })
       }
-      fields.push('title = ?')
-      vals.push(title === null ? null : normStr(title, MAX_TITLE_LEN))
+      // Provenance guard — the whole point of the title_source column.
+      //
+      // The auto-titler regenerates a title as the visit develops, and it runs on a
+      // debounce the clinician cannot see. Without this check, a clinician who
+      // renames a conversation would watch that name silently revert a few turns
+      // later. So: a title claiming source 'auto' may never overwrite a row whose
+      // title is already manual and non-empty. Manual always wins, and it wins in
+      // the database rather than in client state, because the client that renamed
+      // is not necessarily the client that regenerates (another tab, a reload).
+      //
+      // An absent `titleSource` means 'manual': the existing rename path sends only
+      // { title }, and treating an unlabelled write as manual keeps a human edit
+      // authoritative by default.
+      const incomingSource = titleSource === undefined ? 'manual' : normTitleSource(titleSource)
+      const currentSource = conv.title_source ?? 'manual'
+      const currentHasTitle = typeof conv.title === 'string' && conv.title.trim() !== ''
+      if (incomingSource === 'auto' && currentSource === 'manual' && currentHasTitle) {
+        titleRejected = true
+      } else {
+        fields.push('title = ?')
+        vals.push(title === null ? null : normStr(title, MAX_TITLE_LEN))
+        fields.push('title_source = ?')
+        vals.push(incomingSource)
+      }
     }
     if (specialty !== undefined) {
       if (specialty !== null && typeof specialty !== 'string') {
@@ -281,6 +327,12 @@ export function registerConversationRoutes(app) {
     }
 
     if (fields.length === 0) {
+      // The guard ate the only field supplied. This is a normal, expected outcome —
+      // the auto-titler is fire-and-forget and a 400 here would make the client log
+      // an error for correct behaviour. Return the unchanged row with 200 instead;
+      // the response body already tells the caller its title did not stick. A
+      // genuinely empty PATCH (nothing supplied at all) still 400s below.
+      if (titleRejected) return res.json(toConversation(conv))
       return res.status(400).json({ error: 'No updatable fields provided.' })
     }
     fields.push('updated_at = ?')

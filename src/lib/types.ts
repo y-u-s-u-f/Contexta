@@ -134,6 +134,23 @@ export interface Exchange {
   mode: Mode
   error?: string
   timestamp: number
+  // Set the moment this translation is played aloud to the other person, and only
+  // then. Ambient mode speaks a translation as soon as the forward pass completes,
+  // which is BEFORE the back-translation and judge have run — so an exchange can be
+  // heard by the patient and only afterwards land in `needs_confirmation` or
+  // `rejected`. The UI must not then claim the translation is "awaiting review" as
+  // if it were still contained; it has already left the room. This field is what
+  // lets the bubble tell the truth about that. Absent on every tap-to-talk exchange,
+  // where playback is manual and always follows the verdict.
+  spokenAt?: number
+  // The text this turn originally carried, kept when the clinician edits it and re-runs
+  // the translation. Recorded rather than overwritten because editing is nearly always
+  // fixing a transcription error, and the transcript is a clinical record: what the
+  // microphone actually heard is evidence, and quietly replacing it would leave a corrected
+  // sentence looking like what was said all along. Set once — a second edit does not chain,
+  // it keeps pointing at the first captured version. The source audio clip, where present,
+  // is retained across an edit for the same reason.
+  editedFrom?: string
   // Present only when the exchange originated from recorded audio: an in-memory
   // object URL for the source clip and the {start,end} offsets (seconds) of the
   // spoken segment, so the clinician can replay exactly what was dictated.
@@ -160,6 +177,11 @@ export interface Conversation {
   patientLang: Lang
   specialty: string | null
   mode: Mode | null
+  // Who wrote `title`: 'auto' (generated from the transcript) or 'manual' (renamed
+  // by the clinician). Rows created before this existed report 'manual' — the
+  // server never lets an auto title overwrite a manual one, so unknown provenance
+  // is treated as protected.
+  titleSource: 'auto' | 'manual'
 }
 
 // GET /api/conversations list row — adds the cheap SQL-computed summary fields.
