@@ -123,6 +123,9 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(() => saved?.mode ?? 'refined')
   const [autoSwitch, setAutoSwitch] = useState(() => localStorage.getItem('contexta-auto-switch') !== 'false')
   const [draft, setDraft] = useState('')
+  // Bumped whenever a flow hands the sentence back for editing (see `discard`). Composer
+  // focuses and moves the caret to the end on every change.
+  const [draftFocus, setDraftFocus] = useState(0)
   // Translations in flight. A count, not a boolean, because ambient mode now runs turns
   // concurrently: the room does not take it in turns to talk, and making the interpreter do so
   // put every utterance's round trip on the critical path of the next one. `busy` below keeps
@@ -882,6 +885,9 @@ export default function App() {
     setSpeaker(ex.speaker)
     setPartyLang((pl) => ({ ...pl, [ex.speaker]: ex.sourceLang, [otherOf(ex.speaker)]: ex.targetLang }))
     setDraft(ex.original)
+    // The whole point of the rephrase path: the clinician gets their sentence back with the
+    // caret already in it, rather than a restored draft they still have to go and click.
+    setDraftFocus((n) => n + 1)
     setSuggestions([])
     suggestSeqRef.current++
     fetch('/api/exchange-action', {
@@ -1449,6 +1455,7 @@ export default function App() {
         onSwap={onSwap}
         draft={draft}
         onDraftChange={setDraft}
+        focusSignal={draftFocus}
         busy={manualBusy}
         onSend={(text, audio) => void submit(text, speaker, undefined, undefined, audio, { manual: true })}
       />

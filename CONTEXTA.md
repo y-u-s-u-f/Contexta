@@ -84,17 +84,29 @@ different model families** so the judge never grades its own homework.
 `routing` → `done`. Errors emit `error`.
 
 ### The judge's issue taxonomy (from `server/prompts.mjs`)
-- `fabrication` — output contains info not in source. **Score capped at 30.**
+- `fabrication` — output contains info in neither the source nor `<prior_turn>`. **Score
+  capped at 30.**
 - `critical_omission` — clinically relevant info dropped. **Score capped at 40.**
 - `semantic_distortion` — meaning changed (lost negation, changed severity/laterality/
   timing, question↔statement). Penalized below 60 if it affects clinical decisions.
 - `terminology_substitution` — plausible-but-wrong term (e.g. "heart failure" → "heart
   attack", wrong drug/dose/unit). Penalized below 60.
+- `context_carryover` — the back-translation restates a subject the source omitted because
+  the speaker was continuing a sentence across a pause. **Not a defect, no cap** (80–100).
 - `other` — any other meaningful distortion.
 
-Synonyms, reordering, and register shifts are legitimate and scored high (95–100). The
-judge prompt is hardened against prompt injection: text inside `<original>` /
-`<back_translation>` tags is treated purely as data to score.
+Client-side labels and severity tiers for these live in `src/lib/issues.ts`; keep the two
+in step. Synonyms, reordering, and register shifts are legitimate and scored high (95–100).
+
+**The judge sees one turn of context, the back-translator sees none.** `runExchange` passes
+`priorTurn` (the last same-language turn, via `priorTurnOf`) to `judgeMessages` only. Without
+it, the endpointer splitting a sentence at a pause made the forward translator's legitimate
+carry-over look invented, and a correct translation scored 20 with a `fabrication` flag —
+constantly, in ambient mode. `backTranslatorMessages` stays blind: that isolation is what
+makes the verification mean anything.
+
+The judge prompt is hardened against prompt injection: text inside `<original>` /
+`<back_translation>` / `<prior_turn>` tags is treated purely as data to score.
 
 ### Confidence gate
 `CONFIDENCE_THRESHOLD = 90`. This constant is **duplicated in three places that must
@@ -189,6 +201,16 @@ Routing is **strongly urged, never automatic**. Two triggers raise the urge:
 pharmacy matches, glossary anchors whose target didn't survive, and judge issues that
 quote a phrase found verbatim. Overlapping spans are merged. The clinician can always
 decline and confirm the AI translation, or manually escalate any exchange.
+
+**Rephrasing is the primary action on the gate, not escalation.** `ConfirmationCard` leads
+with "Rephrase & try again" (wired to `discard()`, which restores the original to the
+composer, re-selects the language pair and takes the caret via `focusSignal`), under a hint
+chosen from the flagged issue type by `rephraseHint()` in `src/lib/issues.ts`. "Queue for a
+human translator" is a secondary link beside the live presence count. The reasoning: a low
+score is usually a *sentence* problem — split mid-thought, too long, idiomatic — and saying
+it again plainly fixes it in seconds, where a human translator is minutes away at best and
+unstaffed at worst. The rephrase block is **not** gated on `routing.recommended`; anything
+reaching this card already scored below the threshold. Escalation itself is unchanged.
 
 ### Persistence (`server/db.mjs`)
 Three tables, seeded idempotently on startup:
@@ -302,7 +324,7 @@ Single-page React app. Entry `src/main.tsx`; main component `src/App.tsx`.
   that already works). Script resolves zh/hi/ru/ar/ur near-certainly; the six Latin-script
   languages fall back to stopword frequency and honestly report `'low'` confidence.
 - **Components:** `Header`, `EmptyState`, `MessageBubble`, `ConfirmationCard` (the
-  `needs_confirmation` gate + escalation banner), `AccuracyBadge` (score/status badge,
+  `needs_confirmation` gate: rephrase-first, escalation secondary), `AccuracyBadge` (score/status badge,
   incl. human-verified), `Composer` (text + mic input, speaker/language selectors, swap),
   `SuggestedReplies`, `VisitSummary` + `VisitSummaryBar` (the printable take-home sheet),
   `Onboarding` (one step — the pipeline explainer belongs in `EmptyState`, not in the way of
@@ -341,6 +363,24 @@ Single-page React app. Entry `src/main.tsx`; main component `src/App.tsx`.
      loudly — Whisper emits confident pseudo-language garbage, which then flows downstream
      tagged with the language we wrongly asserted. Attribution is the alternation prior,
      corrected by `identifyLang()` over the resulting transcript.
+- **Whisper never answers "I heard nothing"** — handed silence it invents a plausible
+  sentence. Three seconds of *digital* silence reliably returns "Thank you.", which then
+  gets translated and read aloud as a turn nobody took. Two layers stand against this and
+  both are load-bearing:
+  1. `src/lib/ghost.ts` — `isGhostTranscript()`, applied on **both** capture paths. Three
+     tiers: platform boilerplate and decode loops drop unconditionally; bare courtesies drop
+     on exact whole-string match; single filler tokens drop only when the VAD reports the clip
+     was mostly silence. Consent tokens ("yes"/"no" and translations) are in **no** tier at
+     any threshold — a dropped "No." is a clinical event. Every test matches the whole
+     normalized transcript, never a substring, so a courtesy inside a real sentence is safe.
+  2. `voicedMsOf()` in `speech.ts` — tap-to-talk has no VAD, so the decoded clip is measured
+     before upload and an empty press returns without a network call at all. The bar is
+     deliberately low (150ms): a clip with no speech measures 0ms, and the threshold only
+     governs how much real speech it could take with it.
+
+  Ambient additionally drops gate-cut segments under `GATE_ECHO_MAX_VOICED_MS` — our own TTS
+  caught leaking through AEC in the 50ms before `pollGate` closed. Every drop logs
+  `[ghost] dropped` with the VAD's own numbers; that is how the thresholds get tuned.
 - **Translation is concurrent; only playback is serial.** These were conflated originally —
   ambient mode was half-duplex end to end, so the room's second sentence waited on the first
   sentence's whole round trip (translate → back-translate → judge → synthesize → play) before

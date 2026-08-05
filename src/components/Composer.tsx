@@ -16,6 +16,12 @@ interface Props {
   onSwap: () => void
   draft: string
   onDraftChange: (d: string) => void
+  /**
+   * Monotonic counter. Every increment moves the caret to the end of the composer and
+   * focuses it — how "Rephrase & try again" hands the sentence back to the clinician ready
+   * to edit. A counter rather than a boolean so two consecutive rephrases both land.
+   */
+  focusSignal?: number
   busy: boolean
   onSend: (text: string, audio?: TranscriptAudio) => void
 }
@@ -30,6 +36,7 @@ export default function Composer({
   onSwap,
   draft,
   onDraftChange,
+  focusSignal,
   busy,
   onSend,
 }: Props) {
@@ -59,6 +66,16 @@ export default function Composer({
     el.style.height = 'auto'
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`
   }, [draft])
+
+  // Take the caret on request. Skipped on the initial render (`focusSignal` starts at 0) so
+  // opening the app doesn't pop a keyboard on a tablet nobody has tapped yet.
+  useEffect(() => {
+    if (!focusSignal) return
+    const el = textareaRef.current
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+  }, [focusSignal])
 
   // Dictation freezes its language at record-start. If the source language flips
   // mid-recording (speaker toggle or source select), the in-flight clip would be

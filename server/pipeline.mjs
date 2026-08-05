@@ -181,6 +181,25 @@ function buildMedicationsPayload(original, translation) {
   return { detected, flags, note }
 }
 
+/**
+ * The most recent preceding utterance in the same language, for the judge only.
+ *
+ * Same language because that is what makes it comparable: the judge works entirely in
+ * `sourceLang`, and the other party's turn is in the other language and would be noise. The
+ * result is a string or null — never an object, so nothing about the context shape leaks
+ * into the prompt. See `judgeMessages` for why this exists.
+ */
+function priorTurnOf(context, sourceLang) {
+  if (!Array.isArray(context)) return null
+  for (let i = context.length - 1; i >= 0; i--) {
+    const turn = context[i]
+    if (turn?.sourceLang === sourceLang && typeof turn.original === 'string' && turn.original.trim()) {
+      return turn.original.trim()
+    }
+  }
+  return null
+}
+
 export async function runExchange({ text, sourceLang, targetLang, mode, context, specialty, send, signal }) {
   // Stage 0 — glossary term anchors (authoritative for EN↔FR; empty for other pairs, which
   // are backfilled by the LLM extractor below). Emitted immediately for instant highlighting.
@@ -250,7 +269,7 @@ export async function runExchange({ text, sourceLang, targetLang, mode, context,
   send('stage', { stage: 'verifying' })
   const raw = await chat({
     model: MODELS.judge,
-    messages: judgeMessages({ original: text, backTranslation, sourceLang }),
+    messages: judgeMessages({ original: text, backTranslation, sourceLang, priorTurn: priorTurnOf(context, sourceLang) }),
     temperature: 0,
     maxTokens: 2000,
     signal,

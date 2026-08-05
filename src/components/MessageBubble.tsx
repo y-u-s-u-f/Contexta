@@ -3,6 +3,7 @@ import type { Anchor, Exchange } from '../lib/types'
 import { CONFIDENCE_THRESHOLD, SPEAKER_META } from '../lib/types'
 import type { EscalationTrigger } from '../lib/api'
 import { langNative, dirOf } from '../lib/languages'
+import { issueInfo, issueBadgeCls } from '../lib/issues'
 import { setExternalOutputActive } from '../lib/speech'
 import AccuracyBadge from './AccuracyBadge'
 import ConfirmationCard from './ConfirmationCard'
@@ -32,24 +33,6 @@ const STAGE_LABEL: Record<string, string> = {
   translating: 'Translating…',
   backtranslating: 'Verifying meaning (back-translation)…',
   verifying: 'Verifying meaning…',
-}
-
-// Issue taxonomy: maps type string → human label + severity tier
-const ISSUE_META: Record<string, { label: string; tier: 'high' | 'moderate' | 'neutral' }> = {
-  fabrication:              { label: 'Fabrication',              tier: 'high' },
-  critical_omission:        { label: 'Critical omission',        tier: 'high' },
-  semantic_distortion:      { label: 'Semantic distortion',      tier: 'moderate' },
-  terminology_substitution: { label: 'Terminology substitution', tier: 'moderate' },
-}
-
-function issueInfo(type: string): { label: string; tier: 'high' | 'moderate' | 'neutral' } {
-  return ISSUE_META[type] ?? { label: type, tier: 'neutral' }
-}
-
-function issueBadgeCls(tier: 'high' | 'moderate' | 'neutral'): string {
-  if (tier === 'high')     return 'bg-rose-100 text-rose-700 ring-1 ring-rose-300/60 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30'
-  if (tier === 'moderate') return 'bg-amber-100 text-amber-700 ring-1 ring-amber-300/60 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'
-  return 'bg-slate-100 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-700/60 dark:text-slate-300 dark:ring-slate-600'
 }
 
 // Segment describing a run of text and, when non-null, the index of the anchor whose

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Lang } from './types'
+import { isGhostTranscript, logGhost } from './ghost'
 
 // Metadata linking a delivered transcript back to its source audio. `audioUrl` is an
 // in-memory object URL for the recorded clip; `audioStart`/`audioEnd` bound the spoken
@@ -156,6 +157,49 @@ async function decodeToMono16k(blob: Blob): Promise<AudioBuffer> {
   return offline.startRendering()
 }
 
+const VOICED_FRAME_MS = 20
+const VOICED_MIN_DB = -50
+
+/**
+ * Below this the clip is treated as an empty press.
+ *
+ * Deliberately low. The failure this guards against is a clip with NO speech in it, where
+ * the measurement is 0ms and any threshold would do; the number only matters for how much
+ * real speech it could take with it. A curt "No." is around 200ms of voiced audio and is a
+ * consent answer, so the bar sits well under it — mis-dropping one of those is a far worse
+ * outcome than passing a marginal clip through to the hallucination filter behind this.
+ */
+const MIN_DICTATION_VOICED_MS = 150
+
+/**
+ * How much of a decoded clip is actually voiced, in milliseconds.
+ *
+ * The dictation path has no VAD — a clinician can arm the mic, say nothing, and disarm it,
+ * and until this existed the resulting second of room tone went to Whisper, which does not
+ * answer "I heard nothing" but invents a plausible sentence instead. Three seconds of pure
+ * digital silence reliably comes back as "Thank you.", which then gets translated and read
+ * aloud to the patient as a turn nobody took.
+ *
+ * Same dBFS framing as the ambient worklet (`vad-processor.js`) so the two paths agree on
+ * what silence is, but with a fixed absolute threshold rather than an adaptive noise floor:
+ * there is nothing to adapt to in a clip this short, and a deliberate press into a mic the
+ * clinician is holding is far louder than the ambient case has to cope with.
+ *
+ * Frames are counted, not required to be consecutive — a real word has stop-consonant gaps.
+ */
+function voicedMsOf(buffer: AudioBuffer): number {
+  const pcm = buffer.getChannelData(0)
+  const frame = Math.max(1, Math.round((VOICED_FRAME_MS / 1000) * buffer.sampleRate))
+  let voiced = 0
+  for (let start = 0; start + frame <= pcm.length; start += frame) {
+    let sum = 0
+    for (let i = start; i < start + frame; i++) sum += pcm[i] * pcm[i]
+    // 1e-9 floors the log so a digitally silent frame reads ~-180dB, not -Infinity.
+    if (20 * Math.log10(Math.sqrt(sum / frame) + 1e-9) > VOICED_MIN_DB) voiced++
+  }
+  return (voiced * frame * 1000) / buffer.sampleRate
+}
+
 // Downmix + encode a decoded AudioBuffer to the same WAV as above. Only ever fed a buffer
 // straight out of `decodeToMono16k`, i.e. already 1 channel at STT_SAMPLE_RATE — the
 // averaging loop is kept for exactness (it is a no-op division by 1 in the mono case) and so
@@ -275,23 +319,40 @@ export function useSpeechInput(onTranscript: (text: string, audio?: TranscriptAu
           // `clipDuration` is derived from the decoded buffer (exact), 0 if decode failed.
           let clip: Blob = blob
           let clipDuration = 0
+          // Voiced audio in the clip, or -1 when decoding failed and we cannot know.
+          let voicedMs = -1
           try {
             const decoded = await decodeToMono16k(blob)
             clip = encodeWav(decoded)
             clipDuration = decoded.duration
+            voicedMs = voicedMsOf(decoded)
             format = 'wav'
           } catch {
             // Fall back to the raw recording if local decoding isn't available.
             clip = blob
             format = pickMime().format
           }
+
+          // Nothing was said. Return before the upload rather than after: it saves the round
+          // trip, and more importantly it means no hallucinated sentence ever exists to be
+          // filtered. Said out loud, because unlike a stray ambient segment this is a
+          // deliberate press the clinician is waiting on.
+          if (voicedMs >= 0 && voicedMs < MIN_DICTATION_VOICED_MS) {
+            setError('Nothing was recorded — hold the mic, speak, then tap again.')
+            return
+          }
+
           // Dictation knows who is speaking (the composer's source language), so no detect=1:
           // forcing the language is strictly better than letting Whisper guess.
           const { text } = await transcribeWav(clip, langRef.current, { format })
-          if (text) {
-            const audioUrl = URL.createObjectURL(clip)
-            callbackRef.current(text, { audioUrl, audioStart: 0, audioEnd: clipDuration })
+          // The energy gate above is the primary defence; this catches what survives it —
+          // a clip with real speech in it that Whisper still resolved to a stock phrase.
+          if (isGhostTranscript(text, { voicedMs: voicedMs >= 0 ? voicedMs : undefined })) {
+            if (text) logGhost('dictation', text, { voicedMs, durationMs: clipDuration * 1000 })
+            return
           }
+          const audioUrl = URL.createObjectURL(clip)
+          callbackRef.current(text, { audioUrl, audioStart: 0, audioEnd: clipDuration })
         } catch (e) {
           setError(e instanceof Error ? e.message : 'Transcription failed.')
         } finally {

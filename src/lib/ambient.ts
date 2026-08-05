@@ -10,6 +10,7 @@ import {
   unlockAudio,
 } from './speech'
 import type { TranscriptAudio } from './speech'
+import { isGhostTranscript, logGhost } from './ghost'
 import { identifyLang } from './langid'
 import { LANGUAGES } from './languages'
 import type { Lang, Speaker } from './types'
@@ -181,8 +182,21 @@ const other = (s: Speaker): Speaker => (s === 'clinician' ? 'patient' : 'clinici
  * or, more often, as punctuation, music glyphs or an empty string. A transcript with no
  * letters in any script cannot be a sentence anyone said, so it is dropped rather than
  * pushed into the pipeline as a turn nobody took.
+ *
+ * This catches only the glyph/empty subset — "Thank you." has letters. `isGhostTranscript`
+ * in `ghost.ts` handles the rest, using the VAD's own report of how much of the clip was
+ * actually voiced to decide how suspicious a short generic phrase is.
  */
 const hasLetters = (text: string): boolean => /\p{L}/u.test(text)
+
+/**
+ * A segment cut short by the TTS gate is the leading edge of our own translation leaking
+ * through imperfect AEC, caught in the 50ms before `pollGate` closed the gate. It is echo,
+ * not a turn, and echo fragments are the single richest source of hallucinations we have.
+ * Long gate-cut segments are left alone: someone genuinely talking over the tail of a
+ * translation is a real interruption and must survive.
+ */
+const GATE_ECHO_MAX_VOICED_MS = 600
 
 /**
  * Decide who spoke, from the alternation prior cross-checked against the transcript.
@@ -395,6 +409,9 @@ export function useAmbient(opts: AmbientOptions): AmbientControls {
   const transcribeItem = useCallback(
     async (item: QueueItem, seg: VadSegment, gen: number) => {
       const alive = () => gen === sessionRef.current && queueRef.current.includes(item)
+      // What the VAD actually measured, carried through to the hallucination filter: a clip
+      // that was mostly room tone gets judged far more harshly than one someone spoke into.
+      const signals = { voicedMs: seg.voicedMs, durationMs: seg.durationMs, reason: seg.reason }
       try {
         // The worklet hands us PCM at the AudioContext's rate (usually 48k). Note this may
         // return `seg.pcm` itself when the device already runs at 16k — read-only from here.
@@ -417,8 +434,11 @@ export function useAmbient(opts: AmbientOptions): AmbientControls {
         if (!alive()) return
 
         const trimmed = text.trim()
-        if (!hasLetters(trimmed)) {
-          // Room noise that cleared the VAD's thresholds. Not an error, not a turn.
+        // Room noise that cleared the VAD's thresholds, or Whisper's silence vocabulary.
+        // Not an error and not a turn: dropped silently, because a toast for every passing
+        // HVAC cycle would be worse than the bug it reports.
+        if (!hasLetters(trimmed) || isGhostTranscript(trimmed, signals)) {
+          if (trimmed) logGhost('ambient', trimmed, signals)
           removeItem(item)
           drainRef.current()
           return
@@ -455,6 +475,12 @@ export function useAmbient(opts: AmbientOptions): AmbientControls {
   /** A confirmed utterance from the worklet: queue it, then start transcribing immediately. */
   const onSpeechEnd = useCallback(
     (seg: VadSegment) => {
+      // Our own TTS, caught leaking through AEC before the gate closed. Dropped here rather
+      // than after transcription so it never costs an upload or occupies a queue slot.
+      if (seg.reason === 'gate' && seg.voicedMs < GATE_ECHO_MAX_VOICED_MS) {
+        logGhost('ambient:gate-echo', '', { voicedMs: seg.voicedMs, durationMs: seg.durationMs, reason: seg.reason })
+        return
+      }
       const gen = sessionRef.current
       const item: QueueItem = {
         prior: optsRef.current.expectedSpeaker,
