@@ -13,7 +13,7 @@
 import { chat } from './openrouter.mjs'
 import { visitTitleMessages } from './prompts.mjs'
 
-const TITLE_MODEL = process.env.CONTEXTA_TITLE_MODEL || 'deepseek/deepseek-v4-flash'
+const TITLE_MODEL = process.env.CONTEXTA_TITLE_MODEL || 'deepseek/deepseek-v4.1-flash'
 
 // Crude last-line PHI guard. Titles are persisted and displayed in a list, so a
 // leaked health-card number, phone number or DOB would sit there indefinitely.
@@ -64,9 +64,9 @@ export async function generateTitle({ history, lang, signal }) {
     // Near-deterministic: this is extraction, not writing. A title that flickers
     // between regenerations for the same conversation reads as a bug.
     temperature: 0.1,
-    // Six words. The cap is generous only to leave room for a stray preamble that
-    // parseTitle then discards.
-    maxTokens: 200,
+    // Six words, but the model's hidden reasoning counts toward the cap; 200 cut some
+    // titles off.
+    maxTokens: 2000,
     signal,
   })
   return parseTitle(raw)

@@ -1,7 +1,7 @@
 import { chat } from './openrouter.mjs'
 import { LANG_NAME, FORMAL_REGISTER } from './languages.mjs'
 
-const SUGGEST_MODEL = process.env.CONTEXTA_SUGGEST_MODEL || 'deepseek/deepseek-v4-flash'
+const SUGGEST_MODEL = process.env.CONTEXTA_SUGGEST_MODEL || 'deepseek/deepseek-v4.1-flash'
 
 function parseSuggestions(raw) {
   const cleaned = raw.replace(/```(?:json)?/gi, '').trim()

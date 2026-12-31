@@ -7,15 +7,15 @@ import { computeRouting } from './routing.mjs'
 
 // Three different model families on purpose: the judge should not grade its own homework.
 export const MODELS = {
-  translator: process.env.CONTEXTA_TRANSLATOR_MODEL || 'anthropic/claude-sonnet-4.5',
-  backTranslator: process.env.CONTEXTA_BACK_MODEL || 'google/gemini-2.5-flash',
-  judge: process.env.CONTEXTA_JUDGE_MODEL || 'openai/gpt-5-mini',
+  translator: process.env.CONTEXTA_TRANSLATOR_MODEL || 'anthropic/claude-sonnet-5.6',
+  backTranslator: process.env.CONTEXTA_BACK_MODEL || 'google/gemini-helium',
+  judge: process.env.CONTEXTA_JUDGE_MODEL || 'openai/gpt-6.1-terra',
   // Fast model for off-hot-path term-anchor extraction (defaults to the back-translation
   // model family). Runs concurrently with back-translation, so it adds no wall-clock time.
   anchorExtractor:
-    process.env.CONTEXTA_ANCHOR_MODEL || process.env.CONTEXTA_BACK_MODEL || 'google/gemini-2.5-flash',
+    process.env.CONTEXTA_ANCHOR_MODEL || process.env.CONTEXTA_BACK_MODEL || 'google/gemini-helium',
   stt: process.env.CONTEXTA_STT_MODEL || 'openai/whisper-large-v3-turbo',
-  tts: process.env.CONTEXTA_TTS_MODEL || 'google/gemini-3.1-flash-tts-preview',
+  tts: process.env.CONTEXTA_TTS_MODEL || 'google/gemini-3.8-flash-tts',
   ttsVoice: process.env.CONTEXTA_TTS_VOICE || 'Kore',
 }
 
@@ -50,8 +50,9 @@ export function parseVerdict(raw) {
 }
 
 // Generous token budget scaled to the input so long messages are never silently cut;
-// openrouter.mjs additionally throws if a response still hits the cap.
-export const tokenBudget = (chars) => Math.min(8000, Math.max(2000, Math.ceil(chars / 2)))
+// openrouter.mjs additionally throws if a response still hits the cap. Hidden reasoning tokens
+// count toward it: the back-translator can spend 2500 of them on a 4000-character message.
+export const tokenBudget = (chars) => Math.min(8000, Math.max(6000, Math.ceil(chars / 2)))
 
 // Parse the LLM anchor-extractor output defensively: tolerate code fences and prose,
 // require {source,target,label} strings, and drop any entry whose source/target does not
@@ -99,6 +100,8 @@ async function extractLlmAnchors({ original, translation, sourceLang, targetLang
       messages: anchorExtractorMessages({ original, translation, sourceLang, targetLang }),
       temperature: 0,
       maxTokens: 1000,
+      // At default effort, reasoning uses up the cap and outlasts the back-translation.
+      reasoning: { effort: 'minimal' },
       signal,
     })
     return parseLlmAnchors(raw, original, translation)

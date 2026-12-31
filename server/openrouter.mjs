@@ -49,13 +49,13 @@ async function raiseForStatus(res) {
   throw new Error(`OpenRouter ${res.status}: ${detail || res.statusText}`)
 }
 
-export async function chat({ model, messages, temperature = 0.2, maxTokens = 1024, signal }) {
+export async function chat({ model, messages, temperature = 0.2, maxTokens = 1024, reasoning, signal }) {
   const ms = TIMEOUTS.chat
   try {
     const res = await fetch(OPENROUTER_URL, {
       method: 'POST',
       headers: headers(),
-      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, reasoning }),
       signal: timeoutSignal(ms, signal),
     })
     await raiseForStatus(res)

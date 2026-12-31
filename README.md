@@ -33,9 +33,9 @@ npm run dev        # starts the API (:3001) and the web app (:5173)
 Optional model overrides in `.env`:
 
 ```
-CONTEXTA_TRANSLATOR_MODEL=anthropic/claude-sonnet-4.5
-CONTEXTA_BACK_MODEL=google/gemini-2.5-flash
-CONTEXTA_JUDGE_MODEL=openai/gpt-5-mini
+CONTEXTA_TRANSLATOR_MODEL=anthropic/claude-sonnet-5.6
+CONTEXTA_BACK_MODEL=google/gemini-helium
+CONTEXTA_JUDGE_MODEL=openai/gpt-6.1-terra
 ```
 
 ## Layout

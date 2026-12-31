@@ -124,16 +124,16 @@ Defined in `server/pipeline.mjs` `MODELS`, all overridable via env vars:
 
 | Role | Default model | Env override |
 |---|---|---|
-| Translator | `anthropic/claude-sonnet-4.5` | `CONTEXTA_TRANSLATOR_MODEL` |
-| Back-translator | `google/gemini-2.5-flash` | `CONTEXTA_BACK_MODEL` |
-| Judge | `openai/gpt-5-mini` | `CONTEXTA_JUDGE_MODEL` |
+| Translator | `anthropic/claude-sonnet-5.6` | `CONTEXTA_TRANSLATOR_MODEL` |
+| Back-translator | `google/gemini-helium` | `CONTEXTA_BACK_MODEL` |
+| Judge | `openai/gpt-6.1-terra` | `CONTEXTA_JUDGE_MODEL` |
 | STT (speech-to-text) | `openai/whisper-large-v3-turbo` | `CONTEXTA_STT_MODEL` |
-| TTS (text-to-speech) | `google/gemini-3.1-flash-tts-preview` | `CONTEXTA_TTS_MODEL` |
+| TTS (text-to-speech) | `google/gemini-3.8-flash-tts` | `CONTEXTA_TTS_MODEL` |
 | TTS voice | `Kore` (multilingual) | `CONTEXTA_TTS_VOICE` |
-| Suggested replies | `deepseek/deepseek-v4-flash` | `CONTEXTA_SUGGEST_MODEL` |
+| Suggested replies | `deepseek/deepseek-v4.1-flash` | `CONTEXTA_SUGGEST_MODEL` |
 
 `server/openrouter.mjs` wraps OpenRouter's `chat/completions`, `audio/transcriptions`,
-and `audio/speech` endpoints. Token budget scales to input length (2000–8000). All model
+and `audio/speech` endpoints. Token budget scales to input length (6000–8000). All model
 calls honor an `AbortController` — when the client disconnects, in-flight calls abort so
 you stop paying for them.
 
@@ -464,7 +464,7 @@ mode, audio fields), `Issue`, `Anchor`, `TerminologyEnrichment`, `SuspectSpan`, 
   permanent. Don't add an identifier field "just for the demo".
 - Secrets live in `.env` (`OPENROUTER_API_KEY`, `CONTEXTA_BIOONTOLOGY_KEY`,
   `CONTEXTA_ICD_CLIENT_ID`, `CONTEXTA_ICD_CLIENT_SECRET`). Optional model overrides:
-  `CONTEXTA_TITLE_MODEL` (default `deepseek/deepseek-v4-flash`) and `CONTEXTA_HANDOUT_MODEL`
+  `CONTEXTA_TITLE_MODEL` (default `deepseek/deepseek-v4.1-flash`) and `CONTEXTA_HANDOUT_MODEL`
   (default `MODELS.translator`). `server/data/` (the SQLite DB) and `logs/` are gitignored.
 
 ---

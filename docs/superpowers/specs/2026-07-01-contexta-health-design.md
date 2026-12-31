@@ -42,8 +42,8 @@ Browser (React/Vite, :5173)
 ```
 
 - SSE events: `anchors → delta* → translation → stage → backtranslation → verdict → done | error`.
-- Models (env-overridable): A `anthropic/claude-sonnet-4.5`, B `google/gemini-2.5-flash`,
-  C `openai/gpt-5-mini`. Different families keep the judge independent.
+- Models (env-overridable): A `anthropic/claude-sonnet-5.6`, B `google/gemini-helium`,
+  C `openai/gpt-6.1-terra`. Different families keep the judge independent.
 - Conversation context: last 6 completed exchanges, sent to Model A only.
 - API key never reaches the browser; Vite dev proxies `/api`.
 
