@@ -1,6 +1,6 @@
 # Contexta Health
 
-A safety-first, medically-grounded real-time EN ⇄ FR interpreter for the exam room — one that
+A safety-first, medically-grounded real-time interpreter for the exam room, covering 11 languages — one that
 shows its work and refuses to let a bad translation through unnoticed.
 
 ## How it works
